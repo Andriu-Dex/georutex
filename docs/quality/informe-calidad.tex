@@ -1,0 +1,214 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage{fontspec}
+\setmainfont{Arial}
+\setsansfont{Arial}
+\setmonofont{Consolas}
+\usepackage[spanish,es-nodecimaldot,es-noshorthands]{babel}
+\usepackage[a4paper,top=4.4cm,bottom=2.8cm,left=2.6cm,right=2.6cm,headheight=3.8cm,footskip=1.6cm]{geometry}
+\usepackage{graphicx}
+\usepackage{fancyhdr}
+\usepackage[table]{xcolor}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\renewcommand{\familydefault}{\sfdefault}
+
+\definecolor{linegray}{RGB}{205, 205, 205}
+\definecolor{okgreen}{RGB}{25, 120, 60}
+\definecolor{failred}{RGB}{170, 30, 30}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+\fancyhead[C]{\vspace{-0.6cm}\makebox[\textwidth][c]{\includegraphics[width=\paperwidth]{img/encabezado.png}}}
+\fancyfoot[C]{\makebox[\textwidth][c]{\includegraphics[width=\paperwidth]{img/footer_full.png}}}
+
+\titleformat{\section}{\normalfont\fontsize{13pt}{15pt}\bfseries}{\thesection.}{0.4em}{}
+\titleformat{\subsection}{\normalfont\fontsize{11.5pt}{13.5pt}\bfseries}{\thesubsection.}{0.4em}{}
+\setlist[itemize,1]{label=\textbullet,leftmargin=0.6cm,itemsep=2pt,parsep=0pt,topsep=3pt}
+\newcommand{\sepline}{\par\vspace{6pt}\noindent{\color{linegray}\rule{\linewidth}{0.6pt}}\par\vspace{6pt}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\arraystretch}{1.25}
+\newcommand{\code}[1]{{\small\nolinkurl{#1}}}
+\newcommand{\ok}{\textcolor{okgreen}{\textbf{OK}}}
+\newcommand{\ko}{\textcolor{failred}{\textbf{ERROR}}}
+
+\begin{document}
+
+\section*{1. DATOS GENERALES}
+\begin{itemize}
+  \item \textbf{Tema:} Análisis estático con SonarQube, mejora continua (PDCA) y evaluación ISO/IEC 25010 del sistema GeoRutex.
+  \item \textbf{Unidad de Organización Curricular:} Profesional
+  \item \textbf{Nivel y Paralelo:} 7\textsuperscript{mo} -- ``A''
+  \item \textbf{Alumnos participantes:}
+  \begin{itemize}
+    \item Paredes Medina Steven Eduardo
+    \item Navarro Pazmiño Maybelline Estefania
+  \end{itemize}
+  \item \textbf{Asignatura:} Desarrollo Asistido por Software
+  \item \textbf{Docente:} Ing. MSc. Santiago David Jara Moya
+  \item \textbf{Fecha de los análisis:} 2 y 28 de noviembre de 2026
+\end{itemize}
+
+\sepline
+
+\section*{2. OBJETIVOS}
+\subsection*{2.1. General}
+Medir la calidad del código propio de GeoRutex con un análisis estático real, corregir los hallazgos mediante un ciclo PDCA con evidencia antes/después y relacionar los resultados con las características de ISO/IEC 25010.
+
+\subsection*{2.2. Específicos}
+\begin{itemize}
+  \item Ejecutar SonarQube sobre el código propio (Python y JavaScript del módulo) con cobertura de pruebas real.
+  \item Analizar las causas de los defectos encontrados y corregirlos con pruebas de regresión.
+  \item Valorar cada característica de calidad con una medición o evidencia verificable.
+\end{itemize}
+
+\sepline
+
+\section*{3. CONFIGURACIÓN DEL ANÁLISIS}
+\begin{tabularx}{\linewidth}{>{\bfseries}p{4.2cm}X}
+\toprule
+Servidor & SonarQube Community Build 26.10 en Docker (\code{compose.sonarqube.yaml}), solo en \code{127.0.0.1:9000}; base H2 embebida (uso de evaluación) \\
+Escáner & \code{sonarsource/sonar-scanner-cli}, configuración en \code{sonar-project.properties} \\
+Alcance & Código propio: \code{addons/uta_transport_monitor/**/*.py} y \code{static/src/**/*.js} \\
+Exclusiones & Pruebas, \code{static/lib} (bibliotecas de terceros), datos demo, evidencias, documentación, infraestructura y scripts \\
+Cobertura & \code{scripts/run_coverage.sh}: 109 pruebas nativas de Odoo + 99 pruebas Pytest en el entorno de pruebas aislado (\code{odoo-test} + \code{postgres-test}) \\
+Quality Gate & «Sonar way»: 0 incidencias nuevas, cobertura de código nuevo $\ge$ 80~\%, duplicación nueva $\le$ 3~\%, \emph{hotspots} revisados al 100~\% \\
+\bottomrule
+\end{tabularx}
+
+\newpage
+\section*{4. RESULTADOS: ANTES Y DESPUÉS}
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\linewidth}{X r r r}
+\toprule
+\textbf{Métrica} & \textbf{1.0.0 (2 nov)} & \textbf{1.1.0 (28 nov, Check)} & \textbf{1.1.1 (28 nov, Act)} \\
+\midrule
+Líneas de código (NCLOC) & 5.877 & 13.643 & 13.643 \\
+Quality Gate & \ok & \ko & \ok \\
+Bugs & 0 & 1 & 0 \\
+Vulnerabilidades & 0 & 6 & 0 \\
+\emph{Code smells} & 3 & 14 & 0 \\
+Incidencias abiertas (total) & 3 & 21 & 0 \\
+Calificación de fiabilidad & A & C & A \\
+Calificación de seguridad & A & C & A \\
+Calificación de mantenibilidad & A & A & A \\
+Deuda técnica & 9 min & 49 min & 0 min \\
+Duplicación & 0,5~\% & 0,7~\% & 0,7~\% \\
+\emph{Security hotspots} & 0 & 0 & 0 \\
+Cobertura global (Python + JS) & 22,2~\% & 14,6~\% & 55,5~\% \\
+Cobertura de código nuevo & -- & 7,2~\% & 52,9~\% \\
+\bottomrule
+\end{tabularx}
+\caption{Mediciones reales de SonarQube en los tres análisis del proyecto.}
+\end{table}
+
+\textbf{Lectura honesta de la cobertura.} En 1.0.0 y 1.1.0 solo se importaba la cobertura de las pruebas Pytest del dominio. En 1.1.1 se mide también la suite nativa de Odoo, por lo que gran parte del aumento se debe a \emph{medir mejor}, no a escribir más pruebas. La cobertura de Python del módulo es 82,0~\% (3.914 sentencias, 703 sin ejecutar); el JavaScript no tiene pruebas automatizadas y baja la cifra global. La cobertura de código nuevo (52,9~\%) queda \textbf{por debajo} del umbral de 80~\% aunque SonarQube muestra la condición como cumplida; se registra como limitación.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.85\linewidth]{img/sonar-overview.png}
+\caption{Resumen del análisis 1.1.1: Quality Gate aprobado, 0 incidencias abiertas.}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.85\linewidth]{img/sonar-activity.png}
+\caption{Historial: 1.0.0 (2 nov), 1.1.0 con Quality Gate fallido y 1.1.1 aprobado.}
+\end{figure}
+
+\newpage
+\section*{5. HALLAZGOS DE SONARQUBE (ANÁLISIS 1.1.0)}
+
+\subsection*{5.1. Pareto por regla}
+\begin{tabularx}{\linewidth}{l X r r l}
+\toprule
+\textbf{Regla} & \textbf{Descripción} & \textbf{N} & \textbf{\% acum.} & \textbf{Acción} \\
+\midrule
+\code{javascript:S7773} & \code{parseInt}/\code{parseFloat} globales en lugar de \code{Number.*} & 12 & 57,1 & Corregido \\
+\code{python:S2245} & Generador pseudoaleatorio en el simulador & 6 & 85,7 & Aceptado (justificado) \\
+\code{python:S6890} & Uso de \code{pytz} en Python $\ge$ 3.9 & 1 & 90,5 & Corregido (\code{zoneinfo}) \\
+\code{javascript:S8786} & Expresión regular con retroceso superlineal & 1 & 95,2 & Corregido \\
+\code{python:S5863} & Aserción con la misma expresión a ambos lados & 1 & 100,0 & Corregido \\
+\midrule
+& \textbf{Total} & \textbf{21} & & \\
+\bottomrule
+\end{tabularx}
+
+Dos reglas concentran el 85,7~\% de los hallazgos. Los 6 avisos de \code{S2245} se \textbf{aceptaron} en SonarQube con comentario: el simulador necesita \code{random.Random} con semilla para que los recorridos simulados sean reproducibles; no genera secretos (los identificadores de dispositivo usan el módulo \code{secrets}). Los otros 15 se corrigieron en el código.
+
+\section*{6. MEJORA CONTINUA (PDCA)}
+
+Además de los hallazgos estáticos, la ejecución de los casos de prueba y la construcción del panel de Power BI revelaron dos defectos funcionales que SonarQube no podía detectar.
+
+\subsection*{6.1. Defecto D-01: cumplimiento declarado sin evidencia GPS}
+\begin{tabularx}{\linewidth}{>{\bfseries}p{2.6cm}X}
+\toprule
+Plan & Detectado al ejecutar CP-07: un recorrido con dos controles obligatorios sin señal GPS se evaluaba «Recorrido conforme». Requisito: MT-01 exige paradas obligatorias \emph{visitadas}. \\
+Análisis causal (Ishikawa) & \emph{Método}: el veredicto solo bloqueaba paradas \emph{omitidas}. \emph{Medición}: el estado «indeterminado» no tenía efecto sobre MT-01. \emph{Datos}: la pérdida de GPS solo se simulaba, sin un caso de prueba que exigiera N/A. \emph{Pruebas}: no existía una prueba de regresión para controles indeterminados. \\
+Do & Campo \code{compliance_determinable} en la evaluación; MT-01 excluye esos recorridos y los cuenta como indeterminados; puntualidad y duración siguen contándolos. Pruebas nuevas en Pytest y ajuste de la prueba E2E. \\
+Check & MT-01 simulado: antes 60,00~\% (90/150, 0 indeterminados); después 58,04~\% (83/143, 7 indeterminados). Verificado con SQL independiente. \\
+Act & CP-07 pasa; la regla queda en el motor de dominio y cubierta por pruebas. \\
+\bottomrule
+\end{tabularx}
+
+\subsection*{6.2. Defecto D-02: MT-06 siempre N/A}
+\begin{tabularx}{\linewidth}{>{\bfseries}p{2.6cm}X}
+\toprule
+Plan & Detectado al construir las vistas de Power BI: MT-06 (distancia planificada vs. recorrida) devolvía N/A en todas las fuentes. \\
+Análisis causal & El campo \code{actual_distance_m} se declaraba pero ningún proceso lo escribía; las pruebas de MT-06 usaban datos construidos a mano, por lo que no detectaban la ausencia del cálculo real. \\
+Do & Función pura \code{calculate_travelled_distance} (Haversine sobre puntos válidos y precisos entre inicio y fin reales), invocada en cada evaluación; prueba de regresión. \\
+Check & MT-06 combinado: antes N/A (0 recorridos); después $-6{,}90$~\% sobre 152 recorridos (MAE 0,42~km). Recorrido real REC-2026-0786: 6,91~km planificados frente a 7,22~km recorridos. \\
+Act & MT-06 disponible en Odoo y Power BI con los mismos valores. \\
+\bottomrule
+\end{tabularx}
+
+\subsection*{6.3. Hallazgos estáticos}
+\textbf{Plan}: análisis 1.0.0 como referencia. \textbf{Do}: correcciones de la sección 5. \textbf{Check}: análisis 1.1.1 con 0 incidencias abiertas y calificaciones A. \textbf{Act}: \code{scripts/run_coverage.sh} queda en el repositorio para repetir la medición en cada entrega.
+
+\newpage
+\section*{7. EVALUACIÓN ISO/IEC 25010}
+Se usan las características del modelo de calidad del producto (ISO/IEC 25010:2011, nombres equivalentes en la revisión de 2023).
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\linewidth}{>{\bfseries\raggedright}p{2.9cm} X >{\raggedright\arraybackslash}p{2.4cm}}
+\toprule
+Característica & Evidencia y medición & Valoración \\
+\midrule
+Adecuación funcional & 10/10 casos de prueba ejecutados; 8 indicadores MT-01 a MT-08 verificados contra un cálculo SQL independiente sin diferencias; recorridos reales con desvíos y paradas omitidas detectados automáticamente. Defectos D-01 y D-02 corregidos. & Alta \\
+Eficiencia de desempeño & 20 evaluaciones en 0,657~s (32,8~ms por recorrido, 1.061 posiciones); panel combinado de 152 recorridos en 0,237~s (objetivo RNF-09: $\le$ 3~s). Medición única en un equipo; no es un p95. & Cumple el objetivo \\
+Compatibilidad & Odoo 16 + Fleet extendidos por herencia, Traccar integrado solo por su API, Power BI conectado a vistas de solo lectura sin acceso a las tablas de Odoo. & Alta \\
+Fiabilidad & 0 bugs (calificación A); sincronización idempotente (0 posiciones duplicadas en el recorrido real tras más de cinco sincronizaciones); los datos insuficientes producen «indeterminado» y no un veredicto inventado. & Alta \\
+Seguridad & 0 vulnerabilidades y 0 \emph{hotspots} (calificación A); reglas por rol en el ORM (el conductor no aprueba sus justificaciones); rol de base de datos de solo lectura para BI; puertos internos ligados a \code{127.0.0.1}; secretos solo en \code{.env}. & Alta \\
+Mantenibilidad & Calificación A, deuda técnica 0~min, duplicación 0,7~\%; lógica de dominio pura y separada de Odoo; cobertura de Python 82~\%. JavaScript sin pruebas automatizadas. & Alta, con mejora pendiente en JS \\
+Usabilidad (capacidad de interacción) & Interfaz completa en español, vistas de conductor «Mis recorridos» y «Reportar incidencia» utilizables en móvil, separación visible Real/Simulado/Combinado. Evidencia cualitativa (capturas); no se midió con usuarios. & Adecuada, sin medición con usuarios \\
+Portabilidad (flexibilidad) & Despliegue con Docker Compose y tres alternativas documentadas (Tailscale Funnel, Cloudflare Tunnel, servidor con Caddy). & Alta \\
+\bottomrule
+\end{tabularx}
+\caption{Valoración por característica, apoyada en mediciones de este informe y del documento de casos de prueba.}
+\end{table}
+
+\section*{8. LIMITACIONES}
+\begin{itemize}
+  \item SonarQube usa la base H2 embebida, recomendada solo para evaluación.
+  \item La cobertura de código nuevo (52,9~\%) está por debajo del 80~\% del Quality Gate; el JavaScript no tiene pruebas automatizadas.
+  \item Las mediciones de rendimiento son de un solo equipo y una sola ejecución.
+  \item Solo dos recorridos son reales; los demás indicadores se apoyan en recorridos simulados identificados como tales.
+\end{itemize}
+
+\section*{9. CONCLUSIONES}
+\begin{itemize}
+  \item El análisis real de SonarQube pasó de un Quality Gate fallido (21 incidencias, fiabilidad y seguridad C) a uno aprobado con 0 incidencias abiertas y calificaciones A, con 6 avisos aceptados y justificados.
+  \item Las pruebas ejecutadas encontraron dos defectos funcionales que el análisis estático no detecta; ambos se corrigieron con evidencia cuantitativa antes/después.
+  \item La principal oportunidad de mejora es añadir pruebas automatizadas al JavaScript para elevar la cobertura del código nuevo.
+\end{itemize}
+
+\end{document}
