@@ -302,7 +302,7 @@ patch(NavBar.prototype, "uta_transport_monitor.georutexApplicationShell", {
                     const hash = window.location.hash || "";
                     const m = hash.match(/menu_id=(\d+)/);
                     if (m) {
-                        const idNum = parseInt(m[1], 10);
+                        const idNum = Number.parseInt(m[1], 10);
                         this.grxNav.activeMenuId = idNum;
                         const matched = findMenuByIdOrXmlid(this.currentAppSections, idNum, null);
                         if (matched && matched.xmlid) {

@@ -71,7 +71,10 @@ def test_stops_between_sparse_vertices_are_still_visited():
 
 @pytest.mark.unit
 def test_build_track_is_reproducible_with_same_seed():
-    assert _track(simulation.SCENARIO_LATE, 3) == _track(simulation.SCENARIO_LATE, 3)
+    first = _track(simulation.SCENARIO_LATE, 3)
+    second = _track(simulation.SCENARIO_LATE, 3)
+    assert first == second
+    assert first != _track(simulation.SCENARIO_LATE, 4)
 
 
 @pytest.mark.unit

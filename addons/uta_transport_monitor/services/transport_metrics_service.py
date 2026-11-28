@@ -6,8 +6,8 @@ for native Odoo 16 views and interactive Owl client actions.
 
 import logging
 from collections import defaultdict
-from datetime import datetime, time
-import pytz
+from datetime import datetime, time, timezone
+from zoneinfo import ZoneInfo
 from odoo import api, fields, models
 from ..domain.metrics import (
     calculate_mt01_route_compliance,
@@ -49,19 +49,19 @@ class TransportMetricsService(models.AbstractModel):
             domain.append(("vehicle_id", "=", int(vehicle_id)))
 
         # Filter by dates in America/Guayaquil converted to UTC
-        tz = pytz.timezone("America/Guayaquil")
+        tz = ZoneInfo("America/Guayaquil")
         date_from = filters.get("date_from")
         if date_from:
             d_from = fields.Date.from_string(date_from)
-            dt_from = tz.localize(datetime.combine(d_from, time.min))
-            utc_from = dt_from.astimezone(pytz.utc).replace(tzinfo=None)
+            dt_from = datetime.combine(d_from, time.min, tzinfo=tz)
+            utc_from = dt_from.astimezone(timezone.utc).replace(tzinfo=None)
             domain.append(("scheduled_start_utc", ">=", utc_from))
 
         date_to = filters.get("date_to")
         if date_to:
             d_to = fields.Date.from_string(date_to)
-            dt_to = tz.localize(datetime.combine(d_to, time.max))
-            utc_to = dt_to.astimezone(pytz.utc).replace(tzinfo=None)
+            dt_to = datetime.combine(d_to, time.max, tzinfo=tz)
+            utc_to = dt_to.astimezone(timezone.utc).replace(tzinfo=None)
             domain.append(("scheduled_start_utc", "<=", utc_to))
 
         return domain
@@ -266,13 +266,13 @@ class TransportMetricsService(models.AbstractModel):
     @api.model
     def _build_chart_data(self, trips, incidents):
         """Prepare Chart.js compatible structures for trends and breakdowns."""
-        tz = pytz.timezone("America/Guayaquil")
+        tz = ZoneInfo("America/Guayaquil")
 
         # 1. Daily compliance and punctuality trends
         daily_trips = defaultdict(list)
         for t in trips:
             if t.scheduled_start_utc:
-                utc_dt = pytz.utc.localize(t.scheduled_start_utc)
+                utc_dt = t.scheduled_start_utc.replace(tzinfo=timezone.utc)
                 local_dt = utc_dt.astimezone(tz)
                 day_key = local_dt.strftime("%Y-%m-%d")
                 daily_trips[day_key].append(t)

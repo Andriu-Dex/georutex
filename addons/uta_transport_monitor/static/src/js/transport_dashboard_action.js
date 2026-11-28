@@ -737,10 +737,10 @@ export class TransportDashboardAction extends Component {
     openTripsList(filterType = "all") {
         const domain = [];
         if (this.state.filters.route_id) {
-            domain.push(["route_id", "=", parseInt(this.state.filters.route_id, 10)]);
+            domain.push(["route_id", "=", Number.parseInt(this.state.filters.route_id, 10)]);
         }
         if (this.state.filters.vehicle_id) {
-            domain.push(["vehicle_id", "=", parseInt(this.state.filters.vehicle_id, 10)]);
+            domain.push(["vehicle_id", "=", Number.parseInt(this.state.filters.vehicle_id, 10)]);
         }
         if (this.state.filters.source_type !== "combined") {
             domain.push(["source_type", "=", this.state.filters.source_type]);
