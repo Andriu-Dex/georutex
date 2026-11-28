@@ -1,0 +1,118 @@
+// =============================================================================
+// GeoRutex — Medidas DAX para Power BI
+// Crear una tabla vacía "Medidas" (Inicio > Especificar datos > Cargar) y
+// pegar cada medida con "Nueva medida". Las definiciones replican las del
+// servicio de indicadores de Odoo (docs/requirements.md, sección MT-01..MT-08).
+// =============================================================================
+
+// ---------- Volumen ----------
+Recorridos = COUNTROWS ( 'bi trips' )
+
+Recorridos ejecutados =
+CALCULATE ( [Recorridos], 'bi trips'[state] IN { "completed", "in_progress" } )
+
+Recorridos indeterminados =
+CALCULATE ( COUNTROWS ( 'bi evaluations' ), 'bi evaluations'[is_compliance_evaluable] = FALSE () )
+
+// ---------- MT-01 Cumplimiento de rutas ----------
+MT01 Evaluables =
+CALCULATE ( COUNTROWS ( 'bi evaluations' ), 'bi evaluations'[is_compliance_evaluable] = TRUE () )
+
+MT01 Conformes bruto =
+CALCULATE ( [MT01 Evaluables], 'bi evaluations'[is_compliant_gross] = TRUE () )
+
+MT01 Conformes ajustado =
+CALCULATE ( [MT01 Evaluables], 'bi evaluations'[is_compliant_adjusted] = TRUE () )
+
+MT01 Cumplimiento bruto % = DIVIDE ( [MT01 Conformes bruto], [MT01 Evaluables] )
+
+MT01 Cumplimiento ajustado % = DIVIDE ( [MT01 Conformes ajustado], [MT01 Evaluables] )
+
+// ---------- MT-02 Puntualidad ----------
+MT02 Evaluables =
+CALCULATE ( COUNTROWS ( 'bi evaluations' ), 'bi evaluations'[is_punctuality_evaluable] = TRUE () )
+
+MT02 Puntuales =
+CALCULATE ( [MT02 Evaluables], 'bi evaluations'[is_punctual] = TRUE () )
+
+MT02 Puntualidad % = DIVIDE ( [MT02 Puntuales], [MT02 Evaluables] )
+
+// ---------- MT-03 Retraso promedio (min) ----------
+// Los recorridos puntuales o anticipados aportan 0 minutos.
+MT03 Retraso promedio min =
+CALCULATE (
+    AVERAGE ( 'bi evaluations'[arrival_lateness_min] ),
+    'bi evaluations'[is_punctuality_evaluable] = TRUE ()
+)
+
+// ---------- MT-04 Controles intermedios cumplidos ----------
+MT04 Controles evaluables =
+CALCULATE (
+    COUNTROWS ( 'bi stop_visits' ),
+    'bi stop_visits'[stop_type] = "checkpoint",
+    'bi stop_visits'[required] = TRUE (),
+    'bi stop_visits'[status] IN { "on_time", "late", "missed" }
+)
+
+MT04 Controles visitados =
+CALCULATE (
+    COUNTROWS ( 'bi stop_visits' ),
+    'bi stop_visits'[stop_type] = "checkpoint",
+    'bi stop_visits'[required] = TRUE (),
+    'bi stop_visits'[status] IN { "on_time", "late" }
+)
+
+MT04 Controles cumplidos % = DIVIDE ( [MT04 Controles visitados], [MT04 Controles evaluables] )
+
+// ---------- MT-05 Desviación máxima media (m) ----------
+MT05 Desviacion media m =
+CALCULATE (
+    AVERAGE ( 'bi evaluations'[max_deviation_distance_m] ),
+    'bi evaluations'[integrity_status] IN { "completed", "incomplete" }
+)
+
+MT05 Recorridos con desvio =
+CALCULATE ( COUNTROWS ( 'bi evaluations' ), 'bi evaluations'[deviation_count] > 0 )
+
+// ---------- MT-06 Distancia planificada vs recorrida ----------
+MT06 Km planificados =
+CALCULATE (
+    SUM ( 'bi trips'[scheduled_distance_km] ),
+    'bi trips'[scheduled_distance_km] > 0,
+    'bi trips'[actual_distance_km] > 0
+)
+
+MT06 Km recorridos =
+CALCULATE (
+    SUM ( 'bi trips'[actual_distance_km] ),
+    'bi trips'[scheduled_distance_km] > 0,
+    'bi trips'[actual_distance_km] > 0
+)
+
+MT06 Diferencia km = [MT06 Km recorridos] - [MT06 Km planificados]
+
+MT06 Diferencia % = DIVIDE ( [MT06 Diferencia km], [MT06 Km planificados] )
+
+// ---------- MT-07 Duración media (min) ----------
+MT07 Duracion media min = AVERAGE ( 'bi trips'[actual_duration_min] )
+
+MT07 Duracion planificada min = AVERAGE ( 'bi trips'[scheduled_duration_min] )
+
+// ---------- MT-08 Incidencias ----------
+MT08 Incidencias = COUNTROWS ( 'bi incidents' )
+
+MT08 Incidencias por 10 recorridos =
+DIVIDE ( [MT08 Incidencias] * 10, [Recorridos ejecutados] )
+
+MT08 Incidencias justificadas =
+CALCULATE ( [MT08 Incidencias], 'bi incidents'[state] = "justified" )
+
+// ---------- Textos de apoyo ----------
+Fuente seleccionada =
+IF (
+    ISFILTERED ( 'bi trips'[source_label] ),
+    CONCATENATEX ( VALUES ( 'bi trips'[source_label] ), 'bi trips'[source_label], " + " ),
+    "Combinado (real + simulado)"
+)
+
+Muestra = "n = " & FORMAT ( [Recorridos ejecutados], "0" ) & " recorridos"

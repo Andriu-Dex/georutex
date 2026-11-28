@@ -79,6 +79,12 @@ No trasladar automáticamente a Python puro cualquier fórmula que necesite cont
 - Las fórmulas y denominadores oficiales no se redefinen aquí: ver `requirements.md`, sección 8. Las tolerancias configurables están en sección 7.
 - Persistir información suficiente en Odoo para historial y trazabilidad; no realizar escritura directa a la base interna de Traccar.
 
+### 4.2. Exportación a Power BI (Alternativa B)
+
+- `models/bi_views.py` recrea en cada instalación/actualización del módulo las vistas de solo lectura del esquema `bi` (`trips`, `evaluations`, `stop_visits`, `incidents`, `routes`, `vehicles`), con la fuente real/simulada y etiquetas en español tomadas de las selecciones de Odoo.
+- El rol `georutex_bi` (`scripts/create_bi_user.sql`) solo tiene `SELECT` sobre `bi`, transacciones de solo lectura y ningún acceso a las tablas de Odoo; su contraseña está en `.env` (`BI_DB_PASSWORD`). PostgreSQL sigue ligado a `127.0.0.1`.
+- Conexión, modelo, medidas DAX y diseño del panel: `docs/powerbi/README.md`.
+
 ## 5. Contrato de pruebas y ejecución
 
 La matriz de casos, umbrales, resultados esperados y requisitos de aceptación están en [`requirements.md`, sección 11](requirements.md#11-plan-de-pruebas-de-aceptación-y-verificación). Aquí se establecen únicamente ubicaciones y procedimientos técnicos.

@@ -15,3 +15,4 @@ from . import res_users  # noqa: F401
 from . import email_verification  # noqa: F401
 from . import ir_module_module  # noqa: F401
 from . import ir_http  # noqa: F401
+from . import bi_views  # noqa: F401
