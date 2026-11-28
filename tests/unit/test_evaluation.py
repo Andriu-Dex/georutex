@@ -574,3 +574,25 @@ def test_required_stop_without_evidence_makes_trip_indeterminate():
     # Optional stops without evidence do not block compliance.
     optional = [{"status": "on_time", "required": True}, {"status": "indeterminate", "required": False}]
     assert evaluate_trip_compliance(trip_info, optional, [], [], params)["is_compliant_gross"] is True
+
+
+def test_travelled_distance_uses_valid_points_inside_actual_window():
+    """Regression: MT-06 needs the GPS track length; it was never computed."""
+    from odoo.addons.uta_transport_monitor.domain.evaluation import calculate_travelled_distance
+
+    t0 = datetime(2026, 11, 1, 8, 0, 0)
+    pts = [
+        {"latitude": -1.2700 + i * 0.001, "longitude": -78.62, "fix_time": t0 + timedelta(seconds=30 * i),
+         "is_valid": True, "accuracy": 5.0}
+        for i in range(5)
+    ]
+    full = calculate_travelled_distance(pts)
+    assert 440 < full < 450  # 4 steps of ~111 m
+
+    pts[2]["is_valid"] = False
+    pts[3]["accuracy"] = 500.0
+    assert 440 < calculate_travelled_distance(pts) < 450  # skipped points stay on the line
+
+    window = calculate_travelled_distance(pts, t0 + timedelta(seconds=30), t0 + timedelta(seconds=120))
+    assert 330 < window < 336
+    assert calculate_travelled_distance(pts[:1]) is None

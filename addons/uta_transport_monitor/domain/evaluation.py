@@ -600,3 +600,31 @@ def evaluate_trip_compliance(
         "gps_gap_duration_s": gap_duration,
         "evaluation_summary": summary,
     }
+
+
+def calculate_travelled_distance(
+    positions: List[Dict[str, Any]],
+    actual_start_utc=None,
+    actual_end_utc=None,
+    accuracy_max_m: float = 100.0,
+) -> Optional[float]:
+    """Haversine length in meters of the valid GPS track between actual start and end (MT-06).
+
+    Returns ``None`` when fewer than two usable points exist, so MT-06 reports
+    N/A instead of a fabricated distance.
+    """
+    # ponytail: stationary GPS jitter adds a few meters per stop; filter by
+    # minimum displacement if MT-06 shows systematic overestimation.
+    track = [
+        p for p in positions
+        if p.get("is_valid", True)
+        and (p.get("accuracy") is None or p["accuracy"] <= accuracy_max_m)
+        and (actual_start_utc is None or p["fix_time"] >= actual_start_utc)
+        and (actual_end_utc is None or p["fix_time"] <= actual_end_utc)
+    ]
+    if len(track) < 2:
+        return None
+    return sum(
+        haversine_distance(a["latitude"], a["longitude"], b["latitude"], b["longitude"])
+        for a, b in zip(track, track[1:])
+    )

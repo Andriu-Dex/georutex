@@ -14,6 +14,7 @@ import json
 import logging
 from odoo import api, fields, models
 from ..domain.evaluation import (
+    calculate_travelled_distance,
     detect_gps_gaps,
     detect_route_deviations,
     evaluate_stop_visits,
@@ -115,6 +116,13 @@ class TransportTripEvaluationService(models.AbstractModel):
             ]
         trip_write_vals["actual_start_evidence"] = times_eval["start_evidence"]
         trip_write_vals["actual_end_evidence"] = times_eval["end_evidence"]
+        travelled_m = calculate_travelled_distance(
+            positions,
+            times_eval["actual_start_utc"],
+            times_eval["actual_end_utc"],
+            params.get("geo_accuracy_max_m", 100.0),
+        )
+        trip_write_vals["actual_distance_m"] = round(travelled_m, 2) if travelled_m else 0.0
         trip.write(trip_write_vals)
 
         # 5.2 Evaluate stop visits (RF-22, RF-23)
