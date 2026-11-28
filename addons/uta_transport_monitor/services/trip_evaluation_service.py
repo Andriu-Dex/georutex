@@ -489,6 +489,7 @@ class TransportTripEvaluationService(models.AbstractModel):
             "stops_late": compliance["stops_late"],
             "stops_missed": compliance["stops_missed"],
             "stops_indeterminate": compliance["stops_indeterminate"],
+            "compliance_determinable": compliance["compliance_determinable"],
             "deviation_count": compliance["deviation_count"],
             "deviation_duration_s": compliance["deviation_duration_s"],
             "max_deviation_distance_m": compliance["max_deviation_distance_m"],

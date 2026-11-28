@@ -303,8 +303,8 @@ class TestEndToEndIntegration(TransactionCase):
         # Check MT-01..08 values and sample sizes
         kpis = dash["kpis"]
         self.assertFalse(kpis["MT-01"]["is_na"])
-        self.assertEqual(kpis["MT-01"]["denominator"], 10)
-        self.assertEqual(kpis["MT-01"]["secondary"]["indeterminate_count"], 1)
+        self.assertEqual(kpis["MT-01"]["denominator"], 9)
+        self.assertEqual(kpis["MT-01"]["secondary"]["indeterminate_count"], 2)
         self.assertFalse(kpis["MT-02"]["is_na"])
         self.assertEqual(kpis["MT-02"]["denominator"], 10)
         self.assertFalse(kpis["MT-03"]["is_na"])

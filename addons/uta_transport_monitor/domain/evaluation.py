@@ -561,15 +561,27 @@ def evaluate_trip_compliance(
             f"Llegada tardía ({round(end_delay_s / 60)} min de retraso)."
         )
 
-    summary = (
-        "Recorrido conforme"
-        if is_compliant_gross
-        else f"No conforme: {'; '.join(non_compliance_reasons)}"
+    # A required stop without GPS evidence cannot count as visited (MT-01), so
+    # an otherwise clean trip is not determinable rather than compliant.
+    req_indet = sum(
+        1 for s in stops_eval if s["status"] == "indeterminate" and s["required"]
     )
+    compliance_determinable = not (is_compliant_gross and req_indet)
+    if not compliance_determinable:
+        is_compliant_gross = False
+        summary = (
+            f"Indeterminado: {req_indet} control(es) obligatorio(s) "
+            "sin evidencia GPS suficiente."
+        )
+    elif is_compliant_gross:
+        summary = "Recorrido conforme"
+    else:
+        summary = f"No conforme: {'; '.join(non_compliance_reasons)}"
 
     return {
         "integrity_status": integrity_status,
         "is_compliant_gross": is_compliant_gross,
+        "compliance_determinable": compliance_determinable,
         # is_compliant_adjusted will update with justifications
         "is_compliant_adjusted": is_compliant_gross,
         "start_punctuality": start_punctuality,

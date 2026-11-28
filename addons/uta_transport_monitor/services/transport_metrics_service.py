@@ -121,6 +121,9 @@ class TransportMetricsService(models.AbstractModel):
                 "actual_distance_m": trip.actual_distance_m,
                 "is_compliant_gross": gross_ok,
                 "is_compliant_adjusted": adj_ok,
+                "compliance_determinable": (
+                    eval_rec.compliance_determinable if eval_rec else True
+                ),
                 "integrity_status": integrity,
                 "start_punctuality": start_punc,
                 "arrival_punctuality": arr_punc,

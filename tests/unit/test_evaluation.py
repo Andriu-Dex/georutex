@@ -542,3 +542,35 @@ def test_evaluate_trip_compliance_non_compliant_and_cancelled():
     )
     assert res_early["start_punctuality"] == "early"
     assert res_early["arrival_punctuality"] == "early"
+
+
+def test_required_stop_without_evidence_makes_trip_indeterminate():
+    """Regression: a GPS gap over a required stop must not yield 'compliant'."""
+    t0 = datetime(2026, 11, 1, 8, 0, 0)
+    trip_info = {
+        "scheduled_start_utc": t0,
+        "scheduled_end_utc": t0 + timedelta(hours=1),
+        "actual_start_utc": t0,
+        "actual_end_utc": t0 + timedelta(hours=1),
+        "position_count": 50,
+    }
+    params = {"lateness_tolerance_s": 300}
+    stops = [
+        {"status": "on_time", "required": True},
+        {"status": "indeterminate", "required": True},
+    ]
+    res = evaluate_trip_compliance(trip_info, stops, [], [], params)
+    assert res["is_compliant_gross"] is False
+    assert res["compliance_determinable"] is False
+    assert res["integrity_status"] == "completed"
+    assert res["evaluation_summary"].startswith("Indeterminado")
+
+    # A proven failure stays a determinable non-compliance.
+    stops_missed = stops + [{"status": "missed", "required": True}]
+    res_missed = evaluate_trip_compliance(trip_info, stops_missed, [], [], params)
+    assert res_missed["compliance_determinable"] is True
+    assert res_missed["evaluation_summary"].startswith("No conforme")
+
+    # Optional stops without evidence do not block compliance.
+    optional = [{"status": "on_time", "required": True}, {"status": "indeterminate", "required": False}]
+    assert evaluate_trip_compliance(trip_info, optional, [], [], params)["is_compliant_gross"] is True

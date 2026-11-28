@@ -77,16 +77,21 @@ def calculate_mt01_route_compliance(
     :return: Common contract KPI dictionary with gross and adjusted values.
     """
     # Exclude draft, scheduled, cancelled, or insufficient data
-    evaluable = [
+    executed = [
         t for t in trips_eval
+        if t.get("state") not in ("draft", "scheduled", "cancelled")
+    ]
+    # A trip whose required stops lack GPS evidence has no compliance verdict.
+    evaluable = [
+        t for t in executed
         if t.get("integrity_status") in ("completed", "incomplete")
-        and t.get("state") not in ("draft", "scheduled", "cancelled")
+        and t.get("compliance_determinable", True)
     ]
     denom = len(evaluable)
     indet_count = sum(
-        1 for t in trips_eval
+        1 for t in executed
         if t.get("integrity_status") == "insufficient_data"
-        and t.get("state") not in ("draft", "scheduled", "cancelled")
+        or not t.get("compliance_determinable", True)
     )
 
     if denom == 0:
