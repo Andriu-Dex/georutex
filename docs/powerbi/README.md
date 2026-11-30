@@ -127,7 +127,38 @@ Con los datos al 28/11/2026, sin filtro de fecha ni ruta, el panel debe mostrar 
 | MT-07 duración media | 12,84 min | 14,46 min | 12,82 min |
 | MT-08 incidencias por 10 recorridos | 10,79 | 40,00 | 10,40 |
 
-Si los datos cambian (recorridos nuevos), *Inicio → Actualizar*.
+Si los datos cambian (recorridos nuevos), *Inicio → Actualizar*, o configurar la actualización automática (sección 8).
+
+## 8. Actualización automática
+
+En modo **Importar** el panel muestra una copia de los datos y solo cambia al pulsar *Actualizar*. Hay dos formas de que se actualice solo:
+
+### 8.1. En vivo en Power BI Desktop (recomendado para la demostración)
+
+1. *Vista de modelo* → seleccionar cada tabla `bi …` → panel *Propiedades* → *Avanzado* → **Modo de almacenamiento: DirectQuery** (o volver a conectar eligiendo *DirectQuery*). `Calendario` queda como tabla calculada; para que no dependa de los datos, cambiar su fórmula por un rango fijo:
+
+   ```DAX
+   Calendario =
+   ADDCOLUMNS (
+       CALENDAR ( DATE ( 2026, 10, 1 ), DATE ( 2027, 12, 31 ) ),
+       "Mes", FORMAT ( [Date], "yyyy-mm" ),
+       "Día de la semana", FORMAT ( [Date], "dddd" ),
+       "Nº día", WEEKDAY ( [Date], 2 )
+   )
+   ```
+
+2. En cada página: clic en el lienzo vacío → *Formato de página* → **Actualización de página: Activado** → *Actualización automática* cada **5 segundos**.
+3. Comprobar: iniciar un recorrido (o «Simular recorrido en vivo» en Odoo) y ver cómo cambian las tarjetas sin pulsar nada.
+
+Con DirectQuery cada visual consulta las vistas `bi.*` en cada refresco; con el volumen actual (cientos de recorridos) es inmediato. El usuario sigue siendo `georutex_bi`, de solo lectura.
+
+### 8.2. Tarea programada en Power BI Service
+
+1. *Inicio → Publicar* en «Mi área de trabajo» (requiere iniciar sesión con una cuenta de Power BI).
+2. Instalar **On-premises data gateway (modo personal)** en esta PC e iniciar sesión con la misma cuenta.
+3. En Power BI Service → modelo semántico «GeoRutex» → *Configuración* → *Credenciales del origen de datos* (`georutex_bi`) → **Actualización programada** con las franjas horarias deseadas (el número máximo de actualizaciones diarias depende de la licencia).
+
+La PC, Docker y el gateway deben estar encendidos a la hora programada. No se publica PostgreSQL en internet: el gateway sale hacia Power BI y no abre puertos.
 
 ## 7. Reglas de presentación
 
