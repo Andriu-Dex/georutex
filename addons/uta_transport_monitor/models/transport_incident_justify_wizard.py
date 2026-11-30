@@ -66,14 +66,9 @@ class TransportIncidentJustifyWizard(models.TransientModel):
                 "No se puede justificar una incidencia que ya ha sido resuelta (Aprobada o Rechazada)."
             )
 
-        incident.write({
-            "justification_notes": self._format_justification(
-                self.justification_category, self.justification_notes
-            ),
-            "justification_submitted_by": self.env.user.id,
-            "justification_submitted_at": fields.Datetime.now(),
-            "state": "pending",
-        })
+        incident._submit_justification(
+            self._format_justification(self.justification_category, self.justification_notes)
+        )
         return {
             "type": "ir.actions.client",
             "tag": "display_notification",

@@ -202,3 +202,43 @@ class TestDriverHomeSimple(GeofenceTripFixture, TransactionCase):
         self.assertEqual(report.state, "pending")
         with self.assertRaises(AccessError), self.env.cr.savepoint():
             report.write({"description": "Cambio después de enviar"})
+
+    def test_driver_cannot_write_submission_fields_directly(self):
+        as_driver = self._incident().with_user(self.driver)
+        for vals in (
+            {"justification_submitted_at": fields.Datetime.now()},
+            {"justification_submitted_by": self.driver.id},
+            {"justification_submitted_at": False},
+        ):
+            with self.assertRaises(AccessError), self.env.cr.savepoint():
+                as_driver.write(vals)
+
+    def test_driver_create_rejects_context_default_bypass(self):
+        Incident = self.env["transport.incident"].with_user(self.driver)
+        base = {"trip_id": self.trip.id, "incident_type": "other"}
+        for context in (
+            {"default_source": "automatic"},
+            {"default_state": "justified"},
+            {"default_reviewed_by": self.driver.id},
+            {"default_justification_submitted_by": self.other_driver.id},
+        ):
+            with self.assertRaises(AccessError), self.env.cr.savepoint():
+                Incident.with_context(**context).create(dict(base))
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            Incident.create(dict(base, justification_submitted_by=self.driver.id))
+
+    def test_driver_justification_is_write_once(self):
+        incident = self._incident()
+        as_driver = incident.with_user(self.driver)
+        as_driver.submit_quick_justification("road_block", "")
+        self.assertEqual(incident.justification_submitted_by, self.driver)
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            as_driver.submit_quick_justification("weather", "")
+        wizard = self.env["transport.incident.justify.wizard"].with_user(self.driver).create({
+            "incident_id": incident.id,
+            "trip_id": incident.trip_id.id,
+            "justification_category": "other",
+            "justification_notes": "Segundo intento",
+        })
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            wizard.action_confirm_justification()
