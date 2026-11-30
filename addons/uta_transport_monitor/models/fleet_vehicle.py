@@ -111,6 +111,11 @@ class FleetVehicle(models.Model):
         string="Última hora GPS (Ecuador)",
         compute="_compute_last_gps_time_local",
     )
+    last_live_sync_at = fields.Datetime(
+        string="Último intento de sincronización en vivo",
+        readonly=True,
+        copy=False,
+    )
     last_gps_fix_time = fields.Datetime(
         string="Última posición GPS (UTC)",
         readonly=True,

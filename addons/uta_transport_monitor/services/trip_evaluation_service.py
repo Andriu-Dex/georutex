@@ -102,6 +102,15 @@ class TransportTripEvaluationService(models.AbstractModel):
             default_radius_m=params.get("stop_radius_m", 30.0),
             accuracy_max_m=params.get("geo_accuracy_max_m", 100.0),
         )
+        # Keep the exact fixes that triggered an automatic lifecycle transition.
+        if trip.actual_start_evidence == "gps_geofence":
+            times_eval.update(
+                actual_start_utc=trip.actual_start_utc, start_evidence="gps_geofence",
+            )
+        if trip.actual_end_evidence == "gps_geofence":
+            times_eval.update(
+                actual_end_utc=trip.actual_end_utc, end_evidence="gps_geofence",
+            )
 
         trip_write_vals = {}
         if times_eval["actual_start_utc"]:

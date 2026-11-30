@@ -5,9 +5,15 @@ operational trips according to vehicle, temporal window, and lifecycle state.
 """
 
 import logging
+from datetime import timedelta
+
 from odoo import api, fields, models
 
+from ..domain.geo import haversine_distance
+
 _logger = logging.getLogger(__name__)
+AUTO_START_EARLY_WINDOW = timedelta(minutes=30)
+AUTO_FINISH_MIN_DURATION = timedelta(seconds=60)
 
 
 class TransportTripService(models.AbstractModel):
@@ -15,6 +21,51 @@ class TransportTripService(models.AbstractModel):
 
     _name = "transport.trip.service"
     _description = "Servicio de Gestión y Asociación de Recorridos"
+
+    def _auto_progress_trips(self, vehicle, positions):
+        trips = self.env["transport.trip"]
+        vehicle_domain = [("vehicle_id", "=", vehicle.id)]
+        for position in positions.sorted("fix_time"):
+            if not position.is_valid:
+                continue
+            fix_time = position.fix_time
+            active = trips.search(
+                vehicle_domain + [("state", "=", "in_progress")], limit=2
+            )
+            if active:
+                if (
+                    len(active) == 1
+                    and active.actual_start_utc
+                    and fix_time - active.actual_start_utc >= AUTO_FINISH_MIN_DURATION
+                    and self._is_in_trip_geofence(active, position, "destination")
+                ):
+                    position.write({"trip_id": active.id, "association_status": "associated"})
+                    active.with_context(skip_gps_sync=True)._finish_trip(fix_time)
+                continue
+
+            candidates = trips.search(
+                vehicle_domain + [
+                    ("state", "=", "scheduled"),
+                    ("scheduled_start_utc", "<=", fix_time + AUTO_START_EARLY_WINDOW),
+                    ("scheduled_end_utc", ">=", fix_time),
+                ],
+                order="scheduled_start_utc, id",
+            )
+            for trip in candidates:
+                if self._is_in_trip_geofence(trip, position, "origin"):
+                    position.write({"trip_id": trip.id, "association_status": "associated"})
+                    trip._start_trip(fix_time)
+                    break
+
+    @staticmethod
+    def _is_in_trip_geofence(trip, position, stop_type):
+        version = trip.route_version_id
+        if (position.accuracy or 0.0) > (version.geo_accuracy_max_m or 100.0):
+            return False
+        stop = trip.stop_visit_ids.filtered(lambda visit: visit.stop_type == stop_type)[:1]
+        return bool(stop and haversine_distance(
+            position.latitude, position.longitude, stop.latitude, stop.longitude,
+        ) <= (stop.radius_m or version.stop_radius_m))
 
     @api.model
     def find_matching_trip_for_position(self, position):
@@ -55,6 +106,8 @@ class TransportTripService(models.AbstractModel):
         starts = [t for t in (trip.scheduled_start_utc, trip.actual_start_utc) if t]
         if not starts or fix_time < min(starts):
             return False
+        if trip.actual_end_evidence == "gps_geofence" and trip.actual_end_utc:
+            return fix_time <= trip.actual_end_utc
         if trip.scheduled_end_utc and fix_time <= trip.scheduled_end_utc:
             return True
         if trip.state == "in_progress":
@@ -129,6 +182,8 @@ class TransportTripService(models.AbstractModel):
             return 0
         if trip.manual_start_utc:
             start_dt = min(start_dt, trip.manual_start_utc)
+        if trip.actual_start_utc:
+            start_dt = min(start_dt, trip.actual_start_utc)
         if trip.state == "in_progress":
             end_dt = max(end_dt, fields.Datetime.now())
         elif trip.actual_end_utc:

@@ -4,7 +4,7 @@ from datetime import timedelta, timezone
 import json
 import zoneinfo
 from odoo import api, fields, models
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from .transport_route_version import format_duration_spanish
 from ..domain.geo import haversine_distance, is_valid_coordinate
 
@@ -176,12 +176,33 @@ class TransportTrip(models.Model):
         readonly=True,
         help="Primer momento confirmado por GPS en que el vehículo llegó al destino.",
     )
-    actual_start_evidence = fields.Char(
+    actual_start_evidence = fields.Selection(
+        [
+            ("gps_geofence", "Automático por geocerca GPS"),
+            ("reconciled_earliest", "Primera posición registrada"),
+            ("first_valid_fix_fallback", "Primera posición válida"),
+            ("manual_start_fallback", "Inicio manual"),
+            ("no_data", "Sin datos"),
+            ("insufficient_accuracy", "Precisión insuficiente"),
+            ("origin_geofence_departure", "Salida de la geocerca de origen"),
+            ("still_at_origin", "Permanece en el origen"),
+            ("first_moving_fix_outside_origin", "Primera posición en movimiento fuera del origen"),
+            ("first_valid_fix_no_origin", "Primera posición válida sin origen"),
+        ],
         string="Evidencia salida real",
         readonly=True,
         help="Criterio técnico de inferencia de salida de origen.",
     )
-    actual_end_evidence = fields.Char(
+    actual_end_evidence = fields.Selection(
+        [
+            ("gps_geofence", "Automático por geocerca GPS"),
+            ("reconciled_latest", "Última posición registrada"),
+            ("last_valid_fix_fallback", "Última posición válida"),
+            ("manual_end_fallback", "Fin manual"),
+            ("no_data", "Sin datos"),
+            ("destination_geofence_arrival", "Llegada a la geocerca de destino"),
+            ("destination_not_reached", "Sin llegada registrada"),
+        ],
         string="Evidencia llegada real",
         readonly=True,
         help="Criterio técnico de inferencia de llegada a destino.",
@@ -850,14 +871,17 @@ class TransportTrip(models.Model):
                     or trip.first_gps_fix_utc > earliest
                 ):
                     vals["first_gps_fix_utc"] = earliest
-                if trip.state in ("in_progress", "completed"):
+                if (
+                    trip.state in ("in_progress", "completed")
+                    and trip.actual_start_evidence != "gps_geofence"
+                ):
                     if (
                         not trip.actual_start_utc
                         or trip.actual_start_utc > earliest
                     ):
                         vals["actual_start_utc"] = earliest
                         vals["actual_start_evidence"] = "reconciled_earliest"
-                if trip.state == "completed":
+                if trip.state == "completed" and trip.actual_end_evidence != "gps_geofence":
                     if (
                         not trip.actual_end_utc
                         or trip.actual_end_utc < latest
@@ -920,12 +944,39 @@ class TransportTrip(models.Model):
 
     def action_start(self):
         """Transition from scheduled to in_progress."""
+        self.check_access_rights("write")
+        self.check_access_rule("write")
+        return self._start_trip()
+
+    def _start_trip(self, fix_time=None):
         for trip in self:
             if trip.state != "scheduled":
                 raise UserError(
                     f"Solo recorridos en Programado pueden iniciarse "
                     f"(actual: {trip.state})."
                 )
+            if fix_time or trip.source_type == "real":
+                trip.flush_model(["vehicle_id", "state"])
+                # Lock all eligible rows so simultaneous starts for different
+                # trips of this vehicle also conflict under repeatable read.
+                self.env.cr.execute(
+                    """
+                    SELECT id, state FROM transport_trip
+                    WHERE vehicle_id = %s AND state IN ('scheduled', 'in_progress')
+                    ORDER BY id FOR UPDATE
+                    """,
+                    [trip.vehicle_id.id],
+                )
+                if any(state == "in_progress" for _, state in self.env.cr.fetchall()):
+                    raise UserError("El vehículo ya tiene un recorrido en curso.")
+            if fix_time:
+                trip.write({
+                    "state": "in_progress",
+                    "first_gps_fix_utc": min(trip.first_gps_fix_utc or fix_time, fix_time),
+                    "actual_start_utc": fix_time,
+                    "actual_start_evidence": "gps_geofence",
+                })
+                continue
             now = fields.Datetime.now()
             vals = {
                 "state": "in_progress",
@@ -946,14 +997,31 @@ class TransportTrip(models.Model):
 
     def action_complete(self):
         """Transition from in_progress to completed."""
+        self.check_access_rights("write")
+        self.check_access_rule("write")
+        result = True
+        for trip in self:
+            prompt = trip._finish_trip()
+            if prompt and len(self) == 1:
+                result = prompt
+        return result
+
+    def _complete_trip(self, fix_time=None):
         for trip in self:
             if trip.state != "in_progress":
                 raise UserError(
                     f"Solo recorridos En Curso pueden finalizarse "
                     f"(actual: {trip.state})."
                 )
+            if fix_time:
+                trip.write({
+                    "state": "completed",
+                    "actual_end_utc": fix_time,
+                    "actual_end_evidence": "gps_geofence",
+                })
+                continue
             now = fields.Datetime.now()
-            if trip.source_type == "real":
+            if trip.source_type == "real" and not self.env.context.get("skip_gps_sync"):
                 # Pull the full Traccar history of the window; periodic syncs
                 # only fetch each device's latest position.
                 self.env["transport.trip.service"].sync_trip_gps_telemetry(trip)
@@ -973,10 +1041,64 @@ class TransportTrip(models.Model):
             trip.write(vals)
         return True
 
+    def _finish_trip(self, fix_time=None):
+        self.ensure_one()
+        self._complete_trip(fix_time)
+        self.with_context(skip_gps_sync=True).action_evaluate_trip()
+        evaluation = self.evaluation_ids.sorted("id", reverse=True)[:1]
+        domain = [
+            ("trip_id", "=", self.id),
+            ("id", "in", evaluation.incident_ids.ids),
+            ("source", "=", "automatic"),
+            ("state", "=", "pending"),
+            ("justification_submitted_at", "=", False),
+        ]
+        count = self.env["transport.incident"].search_count(domain)
+        if not count:
+            return False
+        self.env["transport.notification"].notify_users(
+            self.driver_user_id,
+            title="Recorrido finalizado con incidencias",
+            message=f"Incidencias que debes justificar en el recorrido {self.name}: {count}.",
+            category="evaluation_ready",
+            severity="warning",
+            res_model=self._name,
+            res_id=self.id,
+            dedup_key=f"trip_finish_incidents:{evaluation.id}",
+        )
+        return {
+            "type": "ir.actions.act_window",
+            "name": "Justifica las incidencias del recorrido",
+            "res_model": "transport.incident",
+            "views": [
+                (self.env.ref("uta_transport_monitor.view_transport_incident_tree").id, "tree"),
+                (False, "form"),
+            ],
+            "domain": domain,
+            "target": "current",
+        }
+
+    def action_live_refresh(self):
+        self.ensure_one()
+        self.check_access_rights("read")
+        self.check_access_rule("read")
+        user = self.env.user
+        if (
+            user.has_group("uta_transport_monitor.group_transport_driver")
+            and not user.has_group("uta_transport_monitor.group_transport_manager")
+            and self.driver_user_id != user
+            and self.driver_id != user.partner_id
+        ):
+            raise AccessError("Solo puedes actualizar el GPS de tus propios recorridos.")
+        if self.state != "in_progress":
+            return False
+        sync_service = self.env["transport.gps.sync.service"].sudo()
+        return bool(sync_service.sync_vehicle_positions(self.sudo().vehicle_id, live_poll=True))
+
     def action_evaluate_trip(self):
         """Trigger automated evaluation engine for this trip (Phase 4)."""
         self.ensure_one()
-        if self.source_type == "real":
+        if self.source_type == "real" and not self.env.context.get("skip_gps_sync"):
             self.env["transport.trip.service"].sync_trip_gps_telemetry(self)
         eval_service = self.env["transport.trip.evaluation.service"]
         evaluation = eval_service.evaluate_trip(self)
@@ -1385,6 +1507,8 @@ class TransportTrip(models.Model):
         trip = self.browse(int(trip_id)).exists()
         if not trip:
             raise UserError("El recorrido seleccionado no existe.")
+        trip.check_access_rights("read")
+        trip.check_access_rule("read")
         user = self.env.user
         is_manager = user.has_group("uta_transport_monitor.group_transport_manager")
         is_owner = (
@@ -1393,13 +1517,21 @@ class TransportTrip(models.Model):
         )
         if not (is_manager or is_owner):
             raise UserError("No tienes permisos para cambiar el estado de este recorrido.")
+        result = {"ok": True}
         if target_action == "start":
             trip.sudo().action_start()
         elif target_action == "complete":
-            trip.sudo().action_complete()
+            action = trip.sudo().action_complete()
+            if isinstance(action, dict):
+                result["action"] = action
         else:
             raise UserError("Acción de recorrido no soportada.")
-        return {"ok": True, "state": trip.state}
+        result["state"] = trip.state
+        return result
+
+    def action_driver_complete(self):
+        self.ensure_one()
+        return self.action_driver_transition_trip(self.id, "complete").get("action", True)
 
     @api.model
     def _get_setup_steps(self, vehicles, routes, position_count):

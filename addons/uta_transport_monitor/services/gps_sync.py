@@ -4,13 +4,18 @@ Bridges Traccar Client data with Odoo Fleet vehicles and historical positions,
 guaranteeing idempotency, UTC timestamp integrity, and safe error handling.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import logging
 import os
-from odoo import models
+
+from psycopg2.errors import LockNotAvailable
+
+from odoo import fields, models
+
 from ..integrations.traccar_client import TraccarClient, TraccarError
 
 _logger = logging.getLogger(__name__)
+LIVE_SYNC_LOOKBACK = timedelta(minutes=15)
 
 
 class TransportGpsSyncService(models.AbstractModel):
@@ -49,37 +54,52 @@ class TransportGpsSyncService(models.AbstractModel):
         return dt_utc.replace(tzinfo=None)
 
     def sync_vehicle_positions(
-        self, vehicle, from_time=None, to_time=None, target_trip=None
+        self, vehicle, from_time=None, to_time=None, target_trip=None, live_poll=False
     ) -> int:
         """Synchronize positions for a single vehicle."""
         vehicle.ensure_one()
-        client = self._get_traccar_client()
-
-        device_id = vehicle.traccar_device_id
-        if not device_id and vehicle.traccar_unique_id:
-            device = client.get_device_by_unique_id(vehicle.traccar_unique_id)
-            if device and "id" in device:
-                device_id = device["id"]
-                vehicle.sudo().write({"traccar_device_id": device_id})
-
-        if not device_id:
-            _logger.warning("Vehicle %s has no Traccar binding.", vehicle.name)
-            return 0
-
         # Concurrency protection: prevent concurrent syncs on the same vehicle
         try:
-            self.env.cr.execute(
-                "SELECT id FROM fleet_vehicle WHERE id = %s FOR UPDATE NOWAIT",
-                [vehicle.id],
-            )
-        except Exception:
+            with self.env.cr.savepoint():
+                self.env.cr.execute(
+                    "SELECT id FROM fleet_vehicle WHERE id = %s FOR UPDATE NOWAIT",
+                    [vehicle.id],
+                )
+        except LockNotAvailable:
             _logger.info(
                 "Vehicle %s is locked by a concurrent sync process; skipping.",
                 vehicle.name,
             )
             return 0
 
+        is_live_sync = not (from_time and to_time)
+        if is_live_sync:
+            now = fields.Datetime.now()
+            last_sync = vehicle.last_live_sync_at
+            if live_poll and last_sync and now - last_sync < timedelta(seconds=4):
+                return 0
+            vehicle.sudo().write({"last_live_sync_at": now})
+            # Without a window Traccar returns only the latest fix, and a car
+            # crosses a 30 m geofence in seconds: fetch everything since the
+            # last stored fix (bounded) so automatic start/finish is not missed.
+            since = now - LIVE_SYNC_LOOKBACK
+            if vehicle.last_gps_fix_time and vehicle.last_gps_fix_time > since:
+                since = vehicle.last_gps_fix_time
+            from_time = since.strftime("%Y-%m-%dT%H:%M:%SZ")
+            to_time = (now + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
         try:
+            client = self._get_traccar_client()
+            device_id = vehicle.traccar_device_id
+            if not device_id and vehicle.traccar_unique_id:
+                device = client.get_device_by_unique_id(vehicle.traccar_unique_id)
+                if device and "id" in device:
+                    device_id = device["id"]
+                    vehicle.sudo().write({"traccar_device_id": device_id})
+            if not device_id:
+                _logger.warning("Vehicle %s has no Traccar binding.", vehicle.name)
+                return 0
+
             raw_positions = client.get_positions(
                 device_id=device_id,
                 from_time=from_time,
@@ -91,9 +111,11 @@ class TransportGpsSyncService(models.AbstractModel):
             )
             return 0
 
-        return self._ingest_positions(
-            vehicle, device_id, raw_positions, target_trip=target_trip
-        )
+        with self.env.cr.savepoint():
+            return self._ingest_positions(
+                vehicle, device_id, raw_positions, target_trip=target_trip,
+                update_vehicle_state=is_live_sync,
+            )
 
     def _ingest_positions(
         self,
@@ -119,12 +141,13 @@ class TransportGpsSyncService(models.AbstractModel):
         latest_position = None
         affected_trips = self.env["transport.trip"]
 
-        for pos in raw_positions:
-            fix_time_str = pos.get("fixTime")
-            if not fix_time_str:
-                continue
-
-            fix_time = self._parse_utc_datetime(fix_time_str)
+        fixes = [
+            (self._parse_utc_datetime(pos["fixTime"]), pos)
+            for pos in raw_positions if pos.get("fixTime")
+        ]
+        if update_vehicle_state:
+            fixes.sort(key=lambda fix: fix[0])
+        for fix_time, pos in fixes:
             pos_id = pos.get("id")
 
             dedup_domain = [
@@ -239,6 +262,11 @@ class TransportGpsSyncService(models.AbstractModel):
                 )
                 continue
 
+            if update_vehicle_state:
+                trip_service._auto_progress_trips(vehicle, created)
+                if created.trip_id:
+                    affected_trips |= created.trip_id
+
             if not latest_position or fix_time > latest_position["fix_time"]:
                 latest_position = {
                     "fix_time": fix_time,
@@ -247,7 +275,10 @@ class TransportGpsSyncService(models.AbstractModel):
                     "speed": created.speed,
                 }
 
-        if latest_position and update_vehicle_state:
+        if latest_position and update_vehicle_state and (
+            not vehicle.last_gps_fix_time
+            or latest_position["fix_time"] >= vehicle.last_gps_fix_time
+        ):
             vehicle.sudo().write(
                 {
                     "last_gps_fix_time": latest_position["fix_time"],

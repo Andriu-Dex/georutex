@@ -28,6 +28,8 @@ export class TripMapWidget extends Component {
             isLivePolling: false,
         });
         this.pollTimer = null;
+        this.pollingTripId = null;
+        this.liveTickPending = false;
 
         onMounted(() => {
             this.initMap();
@@ -155,7 +157,20 @@ export class TripMapWidget extends Component {
         try {
             const data = await this.orm.call("transport.trip", "get_map_data", [[tripId]]);
             if (requestId !== null && requestId !== this.mapRequest) return;
+            if (!this.map || this.props.record.resId !== tripId) return;
             this.renderTripMap(data, isAutoRefresh);
+            if (this.pollingTripId !== tripId) {
+                this.pollingTripId = tripId;
+                this.setLivePolling(data.state === "in_progress");
+            }
+            const record = this.props.record;
+            if (isAutoRefresh && record.data.state !== data.state && !record.isDirty) {
+                await record.load();
+                record.model.notify();
+                if (data.state === "completed") {
+                    this.setLivePolling(false);
+                }
+            }
         } catch (error) {
             console.error("Error loading trip map data:", error);
             if (!isAutoRefresh && (requestId === null || requestId === this.mapRequest)) {
@@ -304,21 +319,36 @@ export class TripMapWidget extends Component {
     }
 
     toggleLivePolling() {
-        this.state.isLivePolling = !this.state.isLivePolling;
-        if (this.state.isLivePolling) {
-            if (this.props.record && this.props.record.resId) {
-                void this.loadTripData(this.props.record.resId, true);
+        this.setLivePolling(!this.state.isLivePolling);
+    }
+
+    setLivePolling(enabled) {
+        this.state.isLivePolling = enabled;
+        if (this.pollTimer) {
+            clearInterval(this.pollTimer);
+            this.pollTimer = null;
+        }
+        if (enabled) {
+            this.pollTimer = setInterval(() => void this.refreshLiveTrip(), 5000);
+            void this.refreshLiveTrip();
+        }
+    }
+
+    async refreshLiveTrip() {
+        const tripId = this.props.record.resId;
+        if (!tripId || this.liveTickPending) return;
+        this.liveTickPending = true;
+        try {
+            try {
+                await this.orm.call("transport.trip", "action_live_refresh", [[tripId]]);
+            } catch (error) {
+                console.error("Error refreshing live trip positions:", error);
             }
-            this.pollTimer = setInterval(() => {
-                if (this.props.record && this.props.record.resId) {
-                    void this.loadTripData(this.props.record.resId, true);
-                }
-            }, 15000);
-        } else {
-            if (this.pollTimer) {
-                clearInterval(this.pollTimer);
-                this.pollTimer = null;
+            if (this.map && this.state.isLivePolling && this.props.record.resId === tripId) {
+                await this.loadTripData(tripId, true);
             }
+        } finally {
+            this.liveTickPending = false;
         }
     }
 

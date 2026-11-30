@@ -37,8 +37,8 @@
                                 t-attf-class="grx-pill #{state.autoRefresh ? 'is-green' : 'is-muted'}"
                                 style="border:0;cursor:pointer;"
                                 t-on-click="() => this.toggleAutoRefresh()"
-                                title="Activar o pausar actualización cada 30 segundos">
-                            <t t-if="state.autoRefresh">Auto 30 s</t>
+                                title="Activar o pausar actualización cada 5 segundos">
+                            <t t-if="state.autoRefresh">Auto 5 s</t>
                             <t t-else="">Pausado</t>
                         </button>
                     </div>

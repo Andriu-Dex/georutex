@@ -337,7 +337,7 @@ export class GeoRutexDriverHomeAction extends Component {
         }
         this.state.isTransitioning = true;
         try {
-            await this.orm.call(
+            const result = await this.orm.call(
                 "transport.trip",
                 "action_driver_transition_trip",
                 [tripId, targetAction]
@@ -349,6 +349,9 @@ export class GeoRutexDriverHomeAction extends Component {
                 { type: "success", sticky: false }
             );
             await this.loadDriverHome(false);
+            if (result.action) {
+                await this.actionService.doAction(result.action);
+            }
         } catch (err) {
             console.error("GeoRutexDriverHome transition error:", err);
             this.notification.add(

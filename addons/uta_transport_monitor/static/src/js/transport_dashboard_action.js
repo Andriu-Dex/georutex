@@ -91,7 +91,7 @@ export class TransportDashboardAction extends Component {
             this._revertCounters = animateGeorutexCounters(this.rootRef.el);
             this.mapRefreshTimer = setInterval(() => {
                 void this.loadLiveMapPositions();
-            }, 30000);
+            }, 5000);
             window.addEventListener("resize", this._onWindowResize);
         });
 

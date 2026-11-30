@@ -155,7 +155,7 @@ class TransportTripSimulationService(models.AbstractModel):
             force_target_trip=True,
         )
         trip.action_start()
-        trip.action_complete()
+        trip._complete_trip()
         # Lifecycle actions stamp "now" as manual declarations; a simulated
         # historical trip has no manual declaration.
         trip.write({"manual_start_utc": False, "manual_end_utc": False})

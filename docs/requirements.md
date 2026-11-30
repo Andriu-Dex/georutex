@@ -301,11 +301,15 @@ Implementar un sistema de monitoreo y evaluación de rutas de transporte univers
 
 **Origen:** [DISEÑO] para hacer medibles [OFICIAL], Actividades 5–7.
 
+**Inicio y cierre automáticos [DISEÑO]:** una muestra válida dentro de la geocerca de origen puede iniciar el recorrido desde 30 minutos antes de la hora programada hasta su fin programado. En el inicio automático, la presencia en origen sustituye el criterio de salida descrito arriba. La llegada válida a destino cierra el recorrido tras al menos 60 segundos en curso. Ambas transiciones conservan el `fixTime` y la evidencia `gps_geofence`.
+
 #### RF-21 [P1] — Actualización automática y refresco manual
 
 **Función:** aplicar un `ir.cron` de sincronización y un botón «Sincronizar ahora», sujetos a permisos.  
 **Aceptación:** un punto que llega a Traccar aparece en Odoo tras el ciclo de sincronización; el usuario ve última actualización; el cron no bloquea innecesariamente la interfaz ni crea duplicados.  
 **Origen:** [DISEÑO] derivado de [OFICIAL], Actividades 3/8.
+
+**Frecuencia [DISEÑO]:** el mapa del recorrido en curso solicita GPS cada 5 segundos, con un mínimo de 4 segundos entre intentos de refresco en vivo por vehículo. El cron sincroniza cada minuto.
 
 ### 3.4. Incumplimientos, incidencias y explicación
 
@@ -352,6 +356,8 @@ Implementar un sistema de monitoreo y evaluación de rutas de transporte univers
 **Origen:** [OFICIAL], Actividad 6.
 
 #### RF-29 [P1] — Revisar y justificar incidencias sin borrarlas
+
+**Aviso al cierre [DISEÑO]:** si la evaluación de cierre deja incidencias automáticas pendientes de justificar, el conductor recibe un aviso que enlaza al recorrido. El cierre manual abre la lista filtrada de incidencias que requieren justificación.
 
 **Función:** administrador puede aprobar/rechazar una justificación con motivo, adjunto opcional y fecha. El evento automático permanece auditable.  
 **Aceptación:** un desvío por vía cerrada sigue existiendo, pero queda marcado como justificado; las métricas separan desvíos totales de no justificados; un conductor no puede autoaprobarse.  
