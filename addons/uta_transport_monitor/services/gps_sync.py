@@ -150,6 +150,7 @@ class TransportGpsSyncService(models.AbstractModel):
         latest_position = None
         affected_trips = self.env["transport.trip"]
 
+        live_fixes_by_trip = {}
         fixes = [
             (self._parse_utc_datetime(pos["fixTime"]), pos)
             for pos in raw_positions if pos.get("fixTime")
@@ -285,6 +286,8 @@ class TransportGpsSyncService(models.AbstractModel):
                 trip_service._auto_progress_trips(vehicle, created)
                 if created.trip_id:
                     affected_trips |= created.trip_id
+                    if created.trip_id.state == "in_progress":
+                        live_fixes_by_trip.setdefault(created.trip_id, set()).add(fix_time)
 
             if not latest_position or fix_time > latest_position["fix_time"]:
                 latest_position = {
@@ -311,6 +314,10 @@ class TransportGpsSyncService(models.AbstractModel):
 
         if affected_trips:
             affected_trips._reconcile_gps_times()
+
+        evaluation_service = self.env["transport.trip.evaluation.service"]
+        for trip, new_fixes in live_fixes_by_trip.items():
+            evaluation_service._notify_live_deviations(trip, new_fixes)
 
         return new_count
 

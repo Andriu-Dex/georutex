@@ -12,6 +12,8 @@ calls pure mathematical domain functions, and idempotently persists:
 
 import json
 import logging
+from datetime import timedelta, timezone
+from zoneinfo import ZoneInfo
 from odoo import api, fields, models
 from ..domain.evaluation import (
     calculate_travelled_distance,
@@ -21,6 +23,18 @@ from ..domain.evaluation import (
     evaluate_trip_actual_times,
     evaluate_trip_compliance,
 )
+
+from ..domain.geo import is_valid_coordinate, polyline_progress_percent
+
+
+LOCAL_TZ = ZoneInfo("America/Guayaquil")
+
+
+def _local_time(value):
+    if not value:
+        return ""
+    return value.replace(tzinfo=timezone.utc).astimezone(LOCAL_TZ).strftime("%H:%M:%S")
+
 
 _logger = logging.getLogger(__name__)
 
@@ -48,47 +62,12 @@ class TransportTripEvaluationService(models.AbstractModel):
         # 1. Parse frozen parameters snapshot or fallback to route version
         params = self._get_evaluation_parameters(trip)
 
-        # 2. Extract and format valid GPS positions
-        positions_raw = trip.position_ids.sorted(
-            key=lambda p: (p.fix_time, p.id)
+        positions = self._get_positions(trip)
+        stops = self._get_stops(trip, params)
+        origin_stop = next((stop for stop in stops if stop["stop_type"] == "origin"), None)
+        destination_stop = next(
+            (stop for stop in reversed(stops) if stop["stop_type"] == "destination"), None,
         )
-        positions = []
-        for p in positions_raw:
-            positions.append({
-                "latitude": p.latitude,
-                "longitude": p.longitude,
-                "speed": p.speed or 0.0,
-                "altitude": p.altitude or 0.0,
-                "accuracy": p.accuracy,
-                "fix_time": p.fix_time,
-                "is_valid": p.is_valid,
-            })
-
-        # 3. Extract origin, destination, and checkpoints
-        origin_stop = None
-        destination_stop = None
-        stops = []
-
-        # Use stop visits attached to trip, sorted by sequence
-        for sv in trip.stop_visit_ids.sorted("sequence"):
-            route_stop_id = sv.route_stop_id.id if sv.route_stop_id else False
-            s_dict = {
-                "id": sv.id,
-                "route_stop_id": route_stop_id,
-                "sequence": sv.sequence,
-                "name": sv.stop_name,
-                "stop_type": sv.stop_type,
-                "required": sv.required,
-                "latitude": sv.latitude,
-                "longitude": sv.longitude,
-                "radius_m": sv.radius_m or params.get("stop_radius_m", 30.0),
-                "scheduled_at_utc": sv.scheduled_at_utc,
-            }
-            stops.append(s_dict)
-            if sv.stop_type == "origin" and not origin_stop:
-                origin_stop = s_dict
-            elif sv.stop_type == "destination":
-                destination_stop = s_dict
 
         # 4. Extract reference polyline coordinates
         polyline_coords = self._get_polyline_coordinates(trip)
@@ -135,16 +114,7 @@ class TransportTripEvaluationService(models.AbstractModel):
         trip.write(trip_write_vals)
 
         # 5.2 Evaluate stop visits (RF-22, RF-23)
-        stops_eval = evaluate_stop_visits(
-            stops=stops,
-            positions=positions,
-            default_stop_radius_m=params.get("stop_radius_m", 30.0),
-            default_lateness_tolerance_s=params.get(
-                "lateness_tolerance_s", 300
-            ),
-            accuracy_max_m=params.get("geo_accuracy_max_m", 100.0),
-            gap_threshold_s=params.get("gps_gap_threshold_s", 180),
-        )
+        stops_eval = self._evaluate_stops(stops, positions, params)
 
         # Update transport.stop.visit records
         for s_res in stops_eval:
@@ -161,16 +131,7 @@ class TransportTripEvaluationService(models.AbstractModel):
                 sv_rec.write(sv_vals)
 
         # 5.3 Detect route deviations (RF-24)
-        deviations = detect_route_deviations(
-            positions=positions,
-            polyline_coords=polyline_coords,
-            corridor_m=params.get("route_corridor_m", 40.0),
-            min_consecutive_points=params.get(
-                "minimum_consecutive_deviation_points", 2
-            ),
-            min_duration_s=params.get("minimum_deviation_duration_s", 10),
-            accuracy_max_m=params.get("geo_accuracy_max_m", 100.0),
-        )
+        deviations = self._detect_deviations(positions, polyline_coords, params)
 
         # 5.4 Detect GPS gaps (RF-25)
         gaps = detect_gps_gaps(
@@ -247,6 +208,235 @@ class TransportTripEvaluationService(models.AbstractModel):
         trip.write(trip_status_vals)
 
         return evaluation
+
+    def _get_positions(self, trip, positions_raw=None):
+        if positions_raw is None:
+            positions_raw = trip.position_ids.sorted(key=lambda p: (p.fix_time, p.id))
+        positions = []
+        for p in positions_raw:
+            positions.append({
+                "latitude": p.latitude,
+                "longitude": p.longitude,
+                "speed": p.speed or 0.0,
+                "altitude": p.altitude or 0.0,
+                "accuracy": p.accuracy,
+                "fix_time": p.fix_time,
+                "is_valid": p.is_valid,
+            })
+
+        return positions
+
+    def _get_stops(self, trip, params):
+        stops = []
+        # Use stop visits attached to trip, sorted by sequence
+        for sv in trip.stop_visit_ids.sorted("sequence"):
+            route_stop_id = sv.route_stop_id.id if sv.route_stop_id else False
+            s_dict = {
+                "id": sv.id,
+                "route_stop_id": route_stop_id,
+                "sequence": sv.sequence,
+                "name": sv.stop_name,
+                "stop_type": sv.stop_type,
+                "required": sv.required,
+                "latitude": sv.latitude,
+                "longitude": sv.longitude,
+                "radius_m": sv.radius_m or params.get("stop_radius_m", 30.0),
+                "scheduled_at_utc": sv.scheduled_at_utc,
+            }
+            stops.append(s_dict)
+        return stops
+
+    def _evaluate_stops(self, stops, positions, params):
+        return evaluate_stop_visits(
+            stops=stops,
+            positions=positions,
+            default_stop_radius_m=params.get("stop_radius_m", 30.0),
+            default_lateness_tolerance_s=params.get(
+                "lateness_tolerance_s", 300
+            ),
+            accuracy_max_m=params.get("geo_accuracy_max_m", 100.0),
+            gap_threshold_s=params.get("gps_gap_threshold_s", 180),
+        )
+
+    def _detect_deviations(self, positions, polyline_coords, params):
+        return detect_route_deviations(
+            positions=positions,
+            polyline_coords=polyline_coords,
+            corridor_m=params.get("route_corridor_m", 40.0),
+            min_consecutive_points=params.get(
+                "minimum_consecutive_deviation_points", 2
+            ),
+            min_duration_s=params.get("minimum_deviation_duration_s", 10),
+            accuracy_max_m=params.get("geo_accuracy_max_m", 100.0),
+        )
+
+    def _build_live_timeline(self, trip, positions, polyline, params, deviations):
+        events = []
+
+        def add_event(kind, time, title, detail, status, planned=None):
+            event = {
+                "kind": kind,
+                "time_local": _local_time(time),
+                "title": title,
+                "detail": detail,
+                "status": status,
+            }
+            if planned:
+                event["planned_local"] = _local_time(planned)
+            events.append((time or planned, event))
+
+        if trip.scheduled_start_utc:
+            add_event(
+                "scheduled", trip.scheduled_start_utc,
+                "Salida programada", "", "info", trip.scheduled_start_utc,
+            )
+        if trip.actual_start_utc and trip.state != "scheduled":
+            evidence_labels = dict(trip._fields["actual_start_evidence"].selection)
+            add_event(
+                "started", trip.actual_start_utc, "Inicio del recorrido",
+                evidence_labels.get(trip.actual_start_evidence, ""), "ok",
+                trip.scheduled_start_utc,
+            )
+
+        stops = self._get_stops(trip, params)
+        planned_only = trip.state in ("draft", "scheduled") or (
+            trip.state == "cancelled" and not trip.actual_start_utc
+        )
+        stop_results = self._evaluate_stops(stops, positions, params) if not planned_only else []
+        accuracy_limit = params.get("geo_accuracy_max_m", 100.0)
+        latest_valid = next((
+            point for point in reversed(positions)
+            if point["is_valid"]
+            and (point["accuracy"] or 0.0) <= accuracy_limit
+            and is_valid_coordinate(point["latitude"], point["longitude"])
+        ), None)
+        tolerance = timedelta(seconds=2 * params.get("lateness_tolerance_s", 300))
+        reached = 0
+        for index, stop in enumerate(stops):
+            result = stop_results[index] if stop_results else {}
+            arrival = result.get("first_arrival_utc")
+            planned = stop["scheduled_at_utc"]
+            status = result.get("status", "pending")
+            if trip.state == "in_progress" and not arrival and (
+                not latest_valid or not planned or latest_valid["fix_time"] < planned + tolerance
+            ):
+                status = "pending"
+            reached += status in ("on_time", "late")
+            labels = {
+                "on_time": ("ok", "Llegada a tiempo"),
+                "late": ("warning", f"Llegada con {result.get('delay_s', 0) / 60:.1f} min de retraso"),
+                "missed": ("danger", "Parada omitida"),
+                "pending": ("pending", "Pendiente"),
+                "indeterminate": ("warning", "Evidencia GPS insuficiente"),
+            }
+            color, detail = labels[status]
+            add_event("stop", arrival, stop["name"], detail, color, planned)
+
+        if not planned_only:
+            for episode in deviations:
+                add_event(
+                    "deviation", episode["start_time"], "Desvío de ruta",
+                    f"{episode['duration_s']} s · Distancia máxima: {episode['max_distance_m']:.1f} m",
+                    "danger",
+                )
+            for gap in detect_gps_gaps(positions, params.get("gps_gap_threshold_s", 180)):
+                add_event(
+                    "gps_gap", gap["start_time"], "Pérdida de señal GPS",
+                    f"{gap['duration_s']} s sin posiciones", "warning",
+                )
+            if trip.actual_end_utc:
+                add_event(
+                    "finished", trip.actual_end_utc, "Fin del recorrido",
+                    "", "ok", trip.scheduled_end_utc,
+                )
+            evaluation = trip.evaluation_ids.sorted(
+                key=lambda item: (item.evaluation_date, item.id), reverse=True,
+            )[:1]
+            if evaluation:
+                gross = adjusted = "N/A"
+                if evaluation.integrity_status != "insufficient_data":
+                    gross = "Cumple" if evaluation.is_compliant_gross else "No cumple"
+                    adjusted = "Cumple" if evaluation.is_compliant_adjusted else "No cumple"
+                add_event(
+                    "evaluated", evaluation.evaluation_date, "Evaluación del recorrido",
+                    f"Cumplimiento bruto: {gross} · Ajustado: {adjusted}", "info",
+                )
+
+        route_percent = 0 if planned_only else None
+        off_route = False
+        if positions and not planned_only:
+            latest = positions[-1]
+            if latest_valid and len(polyline) >= 2:
+                route_percent = round(polyline_progress_percent(
+                    latest_valid["latitude"], latest_valid["longitude"], polyline,
+                ))
+            off_route = bool(detect_route_deviations(
+                [latest], polyline, corridor_m=params.get("route_corridor_m", 40.0),
+                min_consecutive_points=1, min_duration_s=0, accuracy_max_m=accuracy_limit,
+            ))
+
+        def event_order(item):
+            time, event = item
+            if event["status"] == "pending":
+                return (2, None)
+            return (1, None) if not time else (0, time)
+
+        return {
+            "state": trip.state,
+            "source_type": trip.source_type,
+            "events": [event for _, event in sorted(events, key=event_order)],
+            "progress": {
+                "stops_reached": reached,
+                "stops_total": len(stops),
+                "route_percent": route_percent,
+                "off_route": off_route,
+            },
+        }
+
+    def _notify_live_deviations(self, trip, new_fixes):
+        params = self._get_evaluation_parameters(trip)
+        polyline = self._get_polyline_coordinates(trip)
+        positions = self._get_positions(trip)
+        candidates = [
+            episode for episode in self._detect_deviations(positions, polyline, params)
+            if any(episode["start_time"] <= fix <= episode["end_time"] for fix in new_fixes)
+        ]
+        if not candidates:
+            return
+        # A batch can include both confirmation and re-entry into the corridor.
+        # Compare with the pre-batch trace to detect episodes confirmed in this batch.
+        previous_starts = {
+            episode["start_time"] for episode in self._detect_deviations(
+                [point for point in positions if point["fix_time"] not in new_fixes],
+                polyline, params,
+            )
+        }
+        notifications = self.env["transport.notification"].sudo()
+        managers = self.env.ref("uta_transport_monitor.group_transport_manager").sudo().users
+        driver = trip.sudo().driver_user_id
+        if not driver and trip.driver_id:
+            driver = self.env["res.users"].sudo().search([
+                ("partner_id", "=", trip.driver_id.id),
+                ("groups_id", "in", [self.env.ref("uta_transport_monitor.group_transport_driver").id]),
+            ])
+        recipients = managers | driver
+        suffix = " (simulado)" if trip.source_type == "simulated" else ""
+        for episode in candidates:
+            start = episode["start_time"]
+            if start in previous_starts:
+                continue
+            key = f"live_deviation:{trip.id}:{start.isoformat()}"
+            # The shared notification helper also allows repeating read alerts.
+            already_notified = notifications.search([("dedup_key", "=", key)])
+            notifications.notify_users(
+                users=recipients - already_notified.user_id,
+                title=f"Desvío detectado en {trip.name}{suffix}",
+                message=f"Inicio: {_local_time(start)} · Distancia máxima: {episode['max_distance_m']:.1f} m",
+                severity="danger",
+                res_model=trip._name,
+                res_id=trip.id,
+                dedup_key=key,
+            )
 
     @api.model
     def _get_evaluation_parameters(self, trip):

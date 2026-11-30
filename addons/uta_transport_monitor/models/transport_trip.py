@@ -1120,7 +1120,7 @@ class TransportTrip(models.Model):
         self.ensure_one()
         self.env["transport.trip.simulation.service"]._advance_live_simulation(self)
 
-    def action_live_refresh(self):
+    def _check_live_trip_access(self):
         self.ensure_one()
         self.check_access_rights("read")
         self.check_access_rule("read")
@@ -1131,7 +1131,20 @@ class TransportTrip(models.Model):
             and self.driver_user_id != user
             and self.driver_id != user.partner_id
         ):
-            raise AccessError("Solo puedes actualizar el GPS de tus propios recorridos.")
+            raise AccessError("Solo puedes consultar el seguimiento de tus propios recorridos.")
+
+    def get_live_timeline(self):
+        """Return the timeline for an accessible trip without persisting evaluations."""
+        self._check_live_trip_access()
+        service = self.env["transport.trip.evaluation.service"]
+        params = service._get_evaluation_parameters(self)
+        polyline = service._get_polyline_coordinates(self)
+        positions = service._get_positions(self)
+        deviations = service._detect_deviations(positions, polyline, params)
+        return service._build_live_timeline(self, positions, polyline, params, deviations)
+
+    def action_live_refresh(self):
+        self._check_live_trip_access()
         trip = self.sudo()
         simulation_state = trip.live_simulation_state
         if simulation_state == "running":
@@ -1873,23 +1886,13 @@ class TransportTrip(models.Model):
 
     def get_map_data(self):
         """Return structured GeoJSON and telemetry payload for Leaflet map."""
-        self.ensure_one()
-        ref_polyline = []
-        if self.route_version_id and self.route_version_id.reference_polyline:
-            try:
-                data = json.loads(self.route_version_id.reference_polyline)
-                raw_coords = (
-                    data.get("coordinates")
-                    if isinstance(data, dict)
-                    and data.get("type") == "LineString"
-                    else data
-                )
-                if isinstance(raw_coords, list):
-                    for pt in raw_coords:
-                        if isinstance(pt, (list, tuple)) and len(pt) >= 2:
-                            ref_polyline.append([pt[1], pt[0]])
-            except Exception:
-                ref_polyline = []
+        self._check_live_trip_access()
+        service = self.env["transport.trip.evaluation.service"]
+        params = service._get_evaluation_parameters(self)
+        polyline = service._get_polyline_coordinates(self)
+        position_records = self.position_ids.sorted(key=lambda p: (p.fix_time, p.id))
+        positions = service._get_positions(self, position_records)
+        deviations = service._detect_deviations(positions, polyline, params)
 
         stops_data = []
         for stop in self.stop_visit_ids.sorted(key=lambda s: s.sequence):
@@ -1912,7 +1915,7 @@ class TransportTrip(models.Model):
 
         positions_data = []
         latest_pos = None
-        for pos in self.position_ids.sorted(key=lambda p: (p.fix_time, p.id)):
+        for pos in position_records:
             pt_dict = {
                 "id": pos.id,
                 "latitude": pos.latitude,
@@ -1957,7 +1960,12 @@ class TransportTrip(models.Model):
                 if self.scheduled_end_utc
                 else ""
             ),
-            "reference_polyline": ref_polyline,
+            "reference_polyline": [[lat, lon] for lon, lat in polyline],
+            "timeline": service._build_live_timeline(self, positions, polyline, params, deviations),
+            "deviation_ranges": [
+                [fields.Datetime.to_string(e["start_time"]), fields.Datetime.to_string(e["end_time"])]
+                for e in deviations
+            ],
             "stops": stops_data,
             "positions": positions_data,
             "position_count": len(positions_data),

@@ -180,6 +180,11 @@ def point_to_segment_distance(
     :param b_lon: Longitude of segment end point.
     :return: Minimum distance in meters from point P to segment AB.
     """
+    return _project_to_segment(p_lat, p_lon, a_lat, a_lon, b_lat, b_lon)[1]
+
+
+def _project_to_segment(p_lat, p_lon, a_lat, a_lon, b_lat, b_lon):
+    """Return the clamped segment fraction and perpendicular distance."""
     if not (
         is_valid_coordinate(p_lat, p_lon)
         and is_valid_coordinate(a_lat, a_lon)
@@ -191,7 +196,7 @@ def point_to_segment_distance(
 
     # Identical endpoints fallback
     if a_lat == b_lat and a_lon == b_lon:
-        return haversine_distance(p_lat, p_lon, a_lat, a_lon)
+        return 0.0, haversine_distance(p_lat, p_lon, a_lat, a_lon)
 
     # Local equirectangular projection centered on segment midpoint
     mid_lat_rad = math.radians((a_lat + b_lat) / 2.0)
@@ -203,7 +208,7 @@ def point_to_segment_distance(
     seg_len_sq = dx * dx + dy * dy
 
     if seg_len_sq <= 1e-9:
-        return haversine_distance(p_lat, p_lon, a_lat, a_lon)
+        return 0.0, haversine_distance(p_lat, p_lon, a_lat, a_lon)
 
     px = (p_lon - a_lon) * cos_lat * deg_to_m
     py = (p_lat - a_lat) * deg_to_m
@@ -212,7 +217,7 @@ def point_to_segment_distance(
     nx = t * dx
     ny = t * dy
 
-    return math.hypot(px - nx, py - ny)
+    return t, math.hypot(px - nx, py - ny)
 
 
 def distance_to_polyline(
@@ -252,3 +257,18 @@ def distance_to_polyline(
             min_dist = d
 
     return min_dist
+
+def polyline_progress_percent(latitude, longitude, coordinates):
+    """Project onto the nearest GeoJSON segment and measure progress along it."""
+    covered = total = 0.0
+    nearest = math.inf
+    for (a_lon, a_lat), (b_lon, b_lat) in zip(coordinates, coordinates[1:]):
+        fraction, distance = _project_to_segment(
+            latitude, longitude, a_lat, a_lon, b_lat, b_lon,
+        )
+        length = haversine_distance(a_lat, a_lon, b_lat, b_lon)
+        if distance < nearest:
+            nearest = distance
+            covered = total + fraction * length
+        total += length
+    return 100.0 * covered / total if total else 0.0

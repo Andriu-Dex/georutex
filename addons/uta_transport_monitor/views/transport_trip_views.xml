@@ -141,10 +141,8 @@
                         <field name="live_simulation_state"/>
                         <field name="live_simulation_progress" nolabel="1" attrs="{'invisible': [('live_simulation_state', 'not in', ('running', 'done'))]}"/>
                     </group>
-                    <div class="o_georutex_trip_map_backdrop">
-                        <field name="id" widget="trip_map_widget" nolabel="1"/>
-                    </div>
                     <field name="id" widget="trip_form_drawer_handle" nolabel="1"/>
+                    <field name="id" widget="trip_map_widget" nolabel="1"/>
                     <field name="is_schedule_overdue" invisible="1"/>
                     <div class="alert alert-warning mb-3" role="alert" attrs="{'invisible': [('is_schedule_overdue', '=', False)]}">
                         <i class="fa fa-exclamation-triangle me-2" title="Alerta"/>

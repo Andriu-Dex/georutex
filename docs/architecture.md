@@ -78,6 +78,7 @@ No trasladar automáticamente a Python puro cualquier fórmula que necesite cont
 - Conservar origen `real` o `simulado`, versión de la ruta y snapshot de tolerancias y parámetros utilizados en cada evaluación; cuando falta evidencia, usar **indeterminado**.
 - Las fórmulas y denominadores oficiales no se redefinen aquí: ver `requirements.md`, sección 8. Las tolerancias configurables están en sección 7.
 - Persistir información suficiente en Odoo para historial y trazabilidad; no realizar escritura directa a la base interna de Traccar.
+- El mapa y la línea de tiempo del recorrido comparten el refresco descrito en RF-21. La línea de tiempo consulta las mismas reglas que la evaluación. La ingesta en vivo notifica los desíos recién confirmados y la evaluación registra las incidencias correspondientes (RF-24 y RF-28).
 
 ### 4.2. Exportación a Power BI (Alternativa B)
 

@@ -16,8 +16,7 @@ CLIENT_PATCH = (
 )
 
 
-@tagged("post_install", "-at_install", "transport_auto_progress")
-class TestTripAutoProgress(TransactionCase):
+class GeofenceTripFixture:
 
     @classmethod
     def setUpClass(cls):
@@ -96,6 +95,10 @@ class TestTripAutoProgress(TransactionCase):
         return self.sync._ingest_positions(
             self.vehicle, self.vehicle.traccar_device_id, positions, **options,
         )
+
+
+@tagged("post_install", "-at_install", "transport_auto_progress")
+class TestTripAutoProgress(GeofenceTripFixture, TransactionCase):
 
     def test_outside_origin_does_not_start_trip(self):
         self._ingest(self._fix(self.trip.scheduled_start_utc, -1.264))

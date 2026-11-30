@@ -5,8 +5,40 @@ import { standardFieldProps } from "@web/views/fields/standard_field_props";
 import { Component, onMounted, onWillUnmount, useRef, useEffect, useState } from "@odoo/owl";
 import { useService } from "@web/core/utils/hooks";
 
+class TripLiveTimeline extends Component {
+    static template = "uta_transport_monitor.TripLiveTimeline";
+    static props = { timeline: Object };
+
+    static icons = {
+        scheduled: "fa-calendar",
+        started: "fa-play",
+        stop: "fa-map-marker",
+        deviation: "fa-exclamation-triangle",
+        gps_gap: "fa-signal",
+        finished: "fa-flag-checkered",
+        evaluated: "fa-check-square-o",
+    };
+
+    static colors = {
+        ok: "bg-success",
+        warning: "bg-warning text-dark",
+        danger: "bg-danger",
+        pending: "bg-secondary",
+        info: "bg-info",
+    };
+
+    get icons() {
+        return TripLiveTimeline.icons;
+    }
+
+    get colors() {
+        return TripLiveTimeline.colors;
+    }
+}
+
 export class TripMapWidget extends Component {
     static template = "uta_transport_monitor.TripMapWidget";
+    static components = { TripLiveTimeline };
     static props = {
         ...standardFieldProps,
     };
@@ -22,10 +54,13 @@ export class TripMapWidget extends Component {
             reference: null,
             stops: null,
             trajectory: null,
+            deviations: null,
+            positions: null,
             latest: null,
         };
         this.state = useState({
             isLivePolling: false,
+            timeline: null,
         });
         this.pollTimer = null;
         this.pollingTripId = null;
@@ -33,10 +68,11 @@ export class TripMapWidget extends Component {
 
         onMounted(() => {
             this.initMap();
-            void this.loadCurrentMap();
         });
 
         onWillUnmount(() => {
+            this.mapRequest++;
+            this.state.isLivePolling = false;
             if (this.pollTimer) {
                 clearInterval(this.pollTimer);
                 this.pollTimer = null;
@@ -53,13 +89,13 @@ export class TripMapWidget extends Component {
 
         useEffect(
             () => {
-                if (this.map) {
-                    void this.loadCurrentMap();
-                }
+                void this.loadCurrentMap();
             },
             () => [
                 this.props.record && this.props.record.resId,
                 this.props.record && this.props.record.data.position_count,
+                this.props.record && this.props.record.data.state,
+                this.props.record && this.props.record.data.evaluation_status,
                 this.props.record && this.props.record.data.live_simulation_state,
                 this.getRelatedId(
                     this.props.record && this.props.record.data.route_version_id
@@ -103,14 +139,21 @@ export class TripMapWidget extends Component {
     }
 
     async loadCurrentMap() {
-        if (!this.map) return;
-
         const requestId = ++this.mapRequest;
         const record = this.props.record;
         if (record && record.resId) {
+            if (this.pollingTripId !== record.resId) {
+                this.state.timeline = null;
+                this.setLivePolling(false);
+            }
             await this.loadTripData(record.resId, false, requestId);
             return;
         }
+
+        this.state.timeline = null;
+        this.setLivePolling(false);
+        this.pollingTripId = null;
+        if (!this.map) return;
 
         const routeVersionId = this.getRelatedId(
             record && record.data && record.data.route_version_id
@@ -154,16 +197,26 @@ export class TripMapWidget extends Component {
         }
     }
 
-    async loadTripData(tripId, isAutoRefresh = false, requestId = null) {
+    async loadTripData(tripId, isAutoRefresh = false, requestId = ++this.mapRequest) {
         try {
             const data = await this.orm.call("transport.trip", "get_map_data", [[tripId]]);
-            if (requestId !== null && requestId !== this.mapRequest) return;
-            if (!this.map || this.props.record.resId !== tripId) return;
+            if (requestId !== this.mapRequest || this.props.record.resId !== tripId) return;
+            if (isAutoRefresh && this.pollingTripId === tripId) {
+                const previousStarts = new Set(this.deviationStarts);
+                if (data.deviation_ranges.some(([start]) => !previousStarts.has(start))) {
+                    const suffix = data.source_type === "simulated" ? " (simulado)" : "";
+                    this.notification.add(`Desvío detectado en ${data.name}${suffix}`, { type: "danger" });
+                }
+            }
+            this.deviationStarts = data.deviation_ranges.map(([start]) => start);
+            this.state.timeline = data.timeline;
             this.renderTripMap(data, isAutoRefresh);
             const simulationState = data.live_simulation_state;
-            if (this.pollingTripId !== tripId || this.pollingSimulationState !== simulationState) {
+            if (this.pollingTripId !== tripId || this.pollingSimulationState !== simulationState ||
+                this.pollingTripState !== data.state) {
                 this.pollingTripId = tripId;
                 this.pollingSimulationState = simulationState;
+                this.pollingTripState = data.state;
                 this.setLivePolling(
                     data.state === "in_progress" ||
                     simulationState === "running" ||
@@ -179,13 +232,10 @@ export class TripMapWidget extends Component {
             if (isAutoRefresh && changed && !record.isDirty) {
                 await record.load();
                 record.model.notify();
-                if (data.state === "completed" && simulationState !== "running") {
-                    this.setLivePolling(false);
-                }
             }
         } catch (error) {
             console.error("Error loading trip map data:", error);
-            if (!isAutoRefresh && (requestId === null || requestId === this.mapRequest)) {
+            if (!isAutoRefresh && requestId === this.mapRequest) {
                 this.notification.add(
                     "No se pudo cargar el mapa del recorrido.",
                     { type: "danger" }
@@ -275,7 +325,30 @@ export class TripMapWidget extends Component {
                 opacity: 0.85,
             }).addTo(this.map);
 
+            const deviationPaths = [];
+            let pointIndex = 0;
+            for (const [start, end] of data.deviation_ranges || []) {
+                while (pointIndex < data.positions.length && data.positions[pointIndex].fix_time_utc < start) {
+                    pointIndex++;
+                }
+                const from = pointIndex;
+                while (pointIndex < data.positions.length && data.positions[pointIndex].fix_time_utc <= end) {
+                    pointIndex++;
+                }
+                if (pointIndex - from > 1) {
+                    deviationPaths.push(gpsCoords.slice(from, pointIndex));
+                }
+            }
+            if (deviationPaths.length) {
+                this.layers.deviations = window.L.polyline(deviationPaths, {
+                    color: "#C62828",
+                    weight: 5,
+                    opacity: 1,
+                }).addTo(this.map);
+            }
+
             const ptsGroup = window.L.layerGroup().addTo(this.map);
+            this.layers.positions = ptsGroup;
             data.positions.forEach((p, idx) => {
                 const circle = window.L.circleMarker([p.latitude, p.longitude], {
                     radius: 3,
@@ -356,7 +429,7 @@ export class TripMapWidget extends Component {
             } catch (error) {
                 console.error("Error refreshing live trip positions:", error);
             }
-            if (this.map && this.state.isLivePolling && this.props.record.resId === tripId) {
+            if (this.state.isLivePolling && this.props.record.resId === tripId) {
                 await this.loadTripData(tripId, true);
             }
         } finally {
