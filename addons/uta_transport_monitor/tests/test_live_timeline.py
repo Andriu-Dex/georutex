@@ -122,8 +122,10 @@ class TestLiveTimeline(GeofenceTripFixture, TransactionCase):
         self.assertEqual(timeline["state"], "completed")
         events = {event["kind"]: event for event in timeline["events"]}
         self.assertEqual(events["finished"]["time_local"], "08:10:00")
-        self.assertIn("Cumplimiento bruto", events["evaluated"]["detail"])
-        self.assertIn("Ajustado", events["evaluated"]["detail"])
+        # Same wording as the evaluation record, coloured by the verdict.
+        evaluation = self.trip.evaluation_ids.sorted("id")[-1]
+        self.assertEqual(events["evaluated"]["detail"], evaluation.evaluation_summary)
+        self.assertEqual(events["evaluated"]["status"], "danger")
         self.assertEqual(timeline["progress"]["route_percent"], 100)
 
     def test_driver_cannot_read_another_drivers_timeline(self):

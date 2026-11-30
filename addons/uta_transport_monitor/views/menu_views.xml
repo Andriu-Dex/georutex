@@ -63,6 +63,13 @@
               groups="uta_transport_monitor.group_transport_manager,uta_transport_monitor.group_transport_analyst"
               sequence="10"/>
 
+    <menuitem id="menu_georutex_demo"
+              name="Iniciar demostración"
+              parent="menu_georutex_operations"
+              action="action_transport_demo_wizard"
+              groups="uta_transport_monitor.group_transport_manager"
+              sequence="15"/>
+
     <menuitem id="menu_georutex_incidents"
               name="Incidencias"
               parent="menu_georutex_operations"

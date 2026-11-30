@@ -79,6 +79,7 @@ export class GeoRutexAdminHomeAction extends Component {
             recentTrips: [],
             recentIncidents: [],
             setupSteps: [],
+            canStartDemo: false,
             canConfigure: false,
         });
 
@@ -387,6 +388,7 @@ export class GeoRutexAdminHomeAction extends Component {
             this.state.recentTrips = payload.recent_trips || [];
             this.state.recentIncidents = payload.recent_incidents || [];
             this.state.setupSteps = payload.setup_steps || [];
+            this.state.canStartDemo = Boolean(payload.can_start_demo);
             this.state.canConfigure = Boolean(payload.can_configure);
             this.state.error = "";
 
@@ -509,6 +511,10 @@ export class GeoRutexAdminHomeAction extends Component {
 
     openFleet() {
         this.actionService.doAction("uta_transport_monitor.action_transport_monitored_fleet");
+    }
+
+    openDemo() {
+        this.actionService.doAction("uta_transport_monitor.action_transport_demo_wizard");
     }
 
     openRoutes() {

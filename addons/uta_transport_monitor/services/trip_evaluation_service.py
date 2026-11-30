@@ -353,13 +353,23 @@ class TransportTripEvaluationService(models.AbstractModel):
                 key=lambda item: (item.evaluation_date, item.id), reverse=True,
             )[:1]
             if evaluation:
-                gross = adjusted = "N/A"
-                if evaluation.integrity_status != "insufficient_data":
-                    gross = "Cumple" if evaluation.is_compliant_gross else "No cumple"
-                    adjusted = "Cumple" if evaluation.is_compliant_adjusted else "No cumple"
+                # Same wording as the evaluation record: Conforme / No conforme / Indeterminado.
+                detail = evaluation.evaluation_summary or ""
+                if (
+                    evaluation.integrity_status == "insufficient_data"
+                    or not evaluation.compliance_determinable
+                ):
+                    status = "info"
+                elif evaluation.is_compliant_gross:
+                    status = "ok"
+                elif evaluation.is_compliant_adjusted:
+                    status = "warning"
+                    detail += " · Conforme ajustado por justificaciones aprobadas."
+                else:
+                    status = "danger"
                 add_event(
                     "evaluated", evaluation.evaluation_date, "Evaluación del recorrido",
-                    f"Cumplimiento bruto: {gross} · Ajustado: {adjusted}", "info",
+                    detail, status,
                 )
 
         route_percent = 0 if planned_only else None

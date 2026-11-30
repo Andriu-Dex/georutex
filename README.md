@@ -130,9 +130,11 @@ docker exec -i -e GRX_SIM_PURGE=all georutex-odoo sh -c \
 
 ### Demostración en vivo
 
-Como gestor, crea y programa un recorrido de tipo **Simulado** en una ruta corta, por ejemplo, una que salga del laboratorio de la universidad. Usa un vehículo vinculado a un dispositivo registrado en Traccar y mantén apagado el envío GPS del teléfono asociado durante la simulación.
+Como gestor, abre **Iniciar demostración** desde **Operaciones** o el **Centro de operaciones**. Elige un vehículo con identificador de Traccar, una ruta base aprobada y un escenario entre **Recorrido puntual**, **Con desvío de ruta**, **Con parada omitida** y **Con retraso**. Mantén apagado el envío GPS del teléfono asociado. El asistente usa los primeros 2 km por defecto y admite longitudes de 1 a 5 km, hasta donde alcance el trazado base.
 
-Abre el recorrido, pulsa **Simular recorrido en vivo** y deja el formulario abierto para actualizar el mapa cada 5 segundos. El recorrido se reprograma para 30 segundos después y las tramas empiezan a llegar a Traccar al alcanzar la hora de inicio. Odoo inicia el recorrido en el origen, lo finaliza al llegar al destino y lo evalúa automáticamente. Los datos se identifican como **Simulado**. Si cierras el formulario, la sincronización programada continúa cada minuto.
+Pulsa **Iniciar demostración** y deja abierto el formulario del recorrido para ver el mapa y la línea de tiempo. Tras 30 segundos se empiezan a enviar tramas a Traccar. Odoo registra la salida y la llegada por geocerca y evalúa el recorrido automáticamente. Los datos quedan marcados como **Simulado**. El escenario puntual de 2 km dura unos cinco minutos, incluida la espera inicial. El escenario con retraso tarda más según la tolerancia de la ruta base. Si cierras el formulario, la sincronización programada continúa cada minuto.
+
+En el asistente, **Borrar demostraciones anteriores** elimina los recorridos del lote de demostración y sus datos asociados cuando su simulación ya no está activa.
 
 Para una demostración física, programa un recorrido de datos reales y usa Traccar Client en un teléfono durante el trayecto real.
 

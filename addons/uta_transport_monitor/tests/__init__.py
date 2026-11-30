@@ -23,3 +23,4 @@ from . import test_trip_simulation  # noqa: F401
 from . import test_trip_auto_progress  # noqa: F401
 from . import test_live_simulation  # noqa: F401
 from . import test_live_timeline  # noqa: F401
+from . import test_demo_wizard  # noqa: F401

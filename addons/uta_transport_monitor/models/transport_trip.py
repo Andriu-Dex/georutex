@@ -1683,7 +1683,9 @@ class TransportTrip(models.Model):
         offline_vehicles = tracked_vehicles.filtered(
             lambda v: v.gps_freshness_state not in ("online", "fresh", "stale")
         )
-        simulated_vehicles = all_vehicles.filtered(lambda v: v.is_simulated)
+        simulated_vehicles = all_vehicles.filtered(
+            lambda v: v.is_simulated or v.last_gps_source == "simulated"
+        )
 
         active_routes = Route.search([("active", "=", True)], order="code asc, name asc")
         stops_total = Stop.search_count([])
@@ -1799,6 +1801,7 @@ class TransportTrip(models.Model):
                 },
             },
             "daily_trends": daily_trends,
+            "can_start_demo": user.has_group("uta_transport_monitor.group_transport_manager"),
             "setup_steps": self._get_setup_steps(
                 all_vehicles, active_routes, total_positions
             ),
