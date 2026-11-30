@@ -16,6 +16,23 @@ MODEL_USERS = "res.users"
 GROUP_MANAGER = "uta_transport_monitor.group_transport_manager"
 GROUP_ANALYST = "uta_transport_monitor.group_transport_analyst"
 GROUP_DRIVER = "uta_transport_monitor.group_transport_driver"
+DRIVER_JUSTIFICATION_FIELDS = {
+    "justification_notes",
+    "justification_submitted_by",
+    "justification_submitted_at",
+}
+DRIVER_REPORT_FIELDS = {
+    "incident_type",
+    "severity",
+    "description",
+    "evidence_data",
+    "latitude",
+    "longitude",
+    "timestamp_utc",
+    "stop_id",
+    "rule_applied",
+}
+DRIVER_REVIEW_FIELDS = ("reviewed_by", "reviewed_at", "review_notes")
 
 
 class TransportIncident(models.Model):
@@ -197,7 +214,7 @@ class TransportIncident(models.Model):
     def create(self, vals_list):
         """Assign incident sequence only on persisted creation (avoids wasting codes on cancel)."""
         for vals in vals_list:
-            self._check_driver_review_state(vals.get("state", self.env.context.get("default_state")))
+            self._check_driver_create(vals)
             if not vals.get("trip_id"):
                 raise UserError(
                     "Debe seleccionar un recorrido asociado para registrar una incidencia."
@@ -228,18 +245,61 @@ class TransportIncident(models.Model):
         return records
 
     def write(self, vals):
-        self._check_driver_review_state(vals.get("state"))
+        self._check_driver_write(vals)
         return super().write(vals)
 
-    def _check_driver_review_state(self, state):
+    def _is_restricted_driver(self):
+        """A driver without reviewer roles, acting without elevated rights."""
         user = self.env.user
-        if (
-            state in ("justified", "rejected")
-            and not self.env.su
+        return (
+            not self.env.su
             and user.has_group(GROUP_DRIVER)
             and not (user.has_group(GROUP_MANAGER) or user.has_group(GROUP_ANALYST))
+        )
+
+    def _check_driver_create(self, vals):
+        """Drivers may only report manual, pending incidents."""
+        if not self._is_restricted_driver():
+            return
+        state = vals.get("state", self.env.context.get("default_state", "pending"))
+        source = vals.get("source", self.env.context.get("default_source", "manual"))
+        if (
+            state != "pending"
+            or source != "manual"
+            or any(vals.get(field) for field in DRIVER_REVIEW_FIELDS)
         ):
+            raise AccessError(
+                "Los conductores solo pueden reportar incidencias manuales pendientes de revisión."
+            )
+
+    def _check_driver_write(self, vals):
+        """Whitelist what a driver may change (RF-29: no self-review, no evidence tampering).
+
+        Drivers may submit a justification under their own identity on pending
+        incidents, and edit the descriptive fields of their own manual reports
+        while still pending. Automatic incidents, review fields and resolved
+        incidents are read-only for them.
+        """
+        if not self._is_restricted_driver():
+            return
+        fields_written = set(vals)
+        denied = fields_written - DRIVER_JUSTIFICATION_FIELDS - DRIVER_REPORT_FIELDS - {"state"}
+        if denied:
+            raise AccessError("No tienes permiso para modificar estos datos de la incidencia.")
+        if "state" in vals and vals["state"] != "pending":
             raise AccessError("Solo el equipo de revisión puede resolver justificaciones.")
+        submitter = vals.get("justification_submitted_by")
+        if submitter and submitter != self.env.user.id:
+            raise AccessError("La justificación debe enviarse con tu propio usuario.")
+        for incident in self:
+            if incident.state != "pending":
+                raise AccessError("Esta incidencia ya fue revisada y no puede modificarse.")
+            if fields_written & DRIVER_REPORT_FIELDS and (
+                incident.source != "manual" or incident.justification_submitted_at
+            ):
+                raise AccessError(
+                    "Solo puedes editar tus reportes manuales antes de enviarlos a revisión."
+                )
 
     def action_open_justify_wizard(self):
         """Open quick modal wizard to submit justification."""

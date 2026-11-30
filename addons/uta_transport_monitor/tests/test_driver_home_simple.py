@@ -152,3 +152,53 @@ class TestDriverHomeSimple(GeofenceTripFixture, TransactionCase):
         with self.assertRaises(UserError):
             incident.submit_quick_justification("weather", "")
         self.assertFalse(incident.justification_submitted_at)
+
+    # --- Driver write whitelist (regression for review-field and evidence tampering) ---
+
+    def test_driver_cannot_fill_review_fields_or_revert_resolved_incidents(self):
+        incident = self._incident()
+        as_driver = incident.with_user(self.driver)
+        for vals in (
+            {"reviewed_by": self.driver.id},
+            {"review_notes": "Aprobado por mí"},
+            {"state": "confirmed"},
+            {"state": "justified"},
+        ):
+            with self.assertRaises(AccessError), self.env.cr.savepoint():
+                as_driver.write(vals)
+        incident.state = "rejected"
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            as_driver.write({"state": "pending"})
+
+    def test_driver_cannot_tamper_with_automatic_incident_evidence(self):
+        as_driver = self._incident().with_user(self.driver)
+        for vals in (
+            {"incident_type": "weather"},
+            {"severity": "low"},
+            {"source": "manual"},
+            {"latitude": -1.0},
+        ):
+            with self.assertRaises(AccessError), self.env.cr.savepoint():
+                as_driver.write(vals)
+
+    def test_driver_cannot_submit_justification_as_someone_else(self):
+        as_driver = self._incident().with_user(self.driver)
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            as_driver.write({
+                "justification_notes": "x",
+                "justification_submitted_by": self.other_driver.id,
+            })
+
+    def test_driver_reports_manual_incident_and_edits_it_before_review(self):
+        Incident = self.env["transport.incident"].with_user(self.driver)
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            Incident.create({"trip_id": self.trip.id, "source": "automatic", "incident_type": "other"})
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            Incident.create({"trip_id": self.trip.id, "incident_type": "other", "state": "justified"})
+        report = Incident.create({"trip_id": self.trip.id, "incident_type": "other", "description": "Vía cerrada"})
+        report.write({"description": "Vía cerrada por obras"})
+        self.assertEqual(report.description, "Vía cerrada por obras")
+        report.submit_quick_justification("road_block", "")
+        self.assertEqual(report.state, "pending")
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            report.write({"description": "Cambio después de enviar"})
