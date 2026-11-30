@@ -35,11 +35,18 @@ class TransportTripService(models.AbstractModel):
             if active:
                 if (
                     len(active) == 1
+                    and (
+                        position.source != "simulated" or position.protocol != "osmand"
+                        or active.source_type == "simulated"
+                    )
                     and active.actual_start_utc
                     and fix_time - active.actual_start_utc >= AUTO_FINISH_MIN_DURATION
                     and self._is_in_trip_geofence(active, position, "destination")
                 ):
-                    position.write({"trip_id": active.id, "association_status": "associated"})
+                    values = {"trip_id": active.id, "association_status": "associated"}
+                    if active.source_type == "simulated":
+                        values["source"] = "simulated"
+                    position.write(values)
                     active.with_context(skip_gps_sync=True)._finish_trip(fix_time)
                 continue
 
@@ -52,8 +59,16 @@ class TransportTripService(models.AbstractModel):
                 order="scheduled_start_utc, id",
             )
             for trip in candidates:
+                if (
+                    position.source == "simulated" and position.protocol == "osmand"
+                    and trip.source_type != "simulated"
+                ):
+                    continue
                 if self._is_in_trip_geofence(trip, position, "origin"):
-                    position.write({"trip_id": trip.id, "association_status": "associated"})
+                    values = {"trip_id": trip.id, "association_status": "associated"}
+                    if trip.source_type == "simulated":
+                        values["source"] = "simulated"
+                    position.write(values)
                     trip._start_trip(fix_time)
                     break
 
@@ -82,6 +97,8 @@ class TransportTripService(models.AbstractModel):
         matching_trips = self.find_trips_for_fix(
             position.vehicle_id.id, position.fix_time
         )
+        if position.source == "simulated" and position.protocol == "osmand":
+            matching_trips = matching_trips.filtered(lambda trip: trip.source_type == "simulated")
         if len(matching_trips) == 1:
             return matching_trips, "associated"
         if len(matching_trips) > 1:

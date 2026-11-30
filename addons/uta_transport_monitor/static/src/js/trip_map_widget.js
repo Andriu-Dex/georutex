@@ -60,6 +60,7 @@ export class TripMapWidget extends Component {
             () => [
                 this.props.record && this.props.record.resId,
                 this.props.record && this.props.record.data.position_count,
+                this.props.record && this.props.record.data.live_simulation_state,
                 this.getRelatedId(
                     this.props.record && this.props.record.data.route_version_id
                 ),
@@ -159,15 +160,26 @@ export class TripMapWidget extends Component {
             if (requestId !== null && requestId !== this.mapRequest) return;
             if (!this.map || this.props.record.resId !== tripId) return;
             this.renderTripMap(data, isAutoRefresh);
-            if (this.pollingTripId !== tripId) {
+            const simulationState = data.live_simulation_state;
+            if (this.pollingTripId !== tripId || this.pollingSimulationState !== simulationState) {
                 this.pollingTripId = tripId;
-                this.setLivePolling(data.state === "in_progress");
+                this.pollingSimulationState = simulationState;
+                this.setLivePolling(
+                    data.state === "in_progress" ||
+                    simulationState === "running" ||
+                    (data.state === "scheduled" && simulationState === "done")
+                );
             }
             const record = this.props.record;
-            if (isAutoRefresh && record.data.state !== data.state && !record.isDirty) {
+            const changed = record.data.state !== data.state ||
+                (simulationState && (
+                    record.data.live_simulation_state !== simulationState ||
+                    record.data.live_simulation_progress !== data.live_simulation_progress
+                ));
+            if (isAutoRefresh && changed && !record.isDirty) {
                 await record.load();
                 record.model.notify();
-                if (data.state === "completed") {
+                if (data.state === "completed" && simulationState !== "running") {
                     this.setLivePolling(false);
                 }
             }

@@ -53,12 +53,8 @@ class TransportGpsSyncService(models.AbstractModel):
         dt_utc = dt_aware.astimezone(timezone.utc)
         return dt_utc.replace(tzinfo=None)
 
-    def sync_vehicle_positions(
-        self, vehicle, from_time=None, to_time=None, target_trip=None, live_poll=False
-    ) -> int:
-        """Synchronize positions for a single vehicle."""
-        vehicle.ensure_one()
-        # Concurrency protection: prevent concurrent syncs on the same vehicle
+    def _lock_vehicle(self, vehicle):
+        """Serialize ingestion and live simulation for the same vehicle."""
         try:
             with self.env.cr.savepoint():
                 self.env.cr.execute(
@@ -70,6 +66,16 @@ class TransportGpsSyncService(models.AbstractModel):
                 "Vehicle %s is locked by a concurrent sync process; skipping.",
                 vehicle.name,
             )
+            return False
+        return True
+
+    def sync_vehicle_positions(
+        self, vehicle, from_time=None, to_time=None, target_trip=None, live_poll=False,
+        simulation_start=None,
+    ) -> int:
+        """Synchronize positions for a single vehicle."""
+        vehicle.ensure_one()
+        if not self._lock_vehicle(vehicle):
             return 0
 
         is_live_sync = not (from_time and to_time)
@@ -83,6 +89,9 @@ class TransportGpsSyncService(models.AbstractModel):
             # crosses a 30 m geofence in seconds: fetch everything since the
             # last stored fix (bounded) so automatic start/finish is not missed.
             since = now - LIVE_SYNC_LOOKBACK
+            if simulation_start:
+                # A paused sender may be delivering fixes older than the normal lookback.
+                since = min(since, simulation_start)
             if vehicle.last_gps_fix_time and vehicle.last_gps_fix_time > since:
                 since = vehicle.last_gps_fix_time
             from_time = since.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -193,6 +202,10 @@ class TransportGpsSyncService(models.AbstractModel):
                 or bool(pos.get("attributes", {}).get("mock"))
                 or pos.get("protocol") in ("simulated", "mock", "demo")
             )
+            is_simulated_osmand = (
+                pos.get("protocol") == "osmand"
+                and pos.get("attributes", {}).get("simulated") is True
+            )
             if is_accredited_physical and not is_mock_or_sim:
                 source_val = "real"
             elif vehicle.is_simulated or is_mock_or_sim:
@@ -218,6 +231,12 @@ class TransportGpsSyncService(models.AbstractModel):
                     assoc_status = "associated"
                 elif len(candidate_trips) > 1:
                     assoc_status = "ambiguous"
+
+            if matched_trip and matched_trip.source_type == "simulated":
+                source_val = "simulated"
+            elif matched_trip and is_simulated_osmand:
+                matched_trip = None
+                assoc_status = "unassigned"
 
             raw_acc = pos.get("accuracy") or pos.get("attributes", {}).get(
                 "accuracy", 0.0
@@ -273,6 +292,7 @@ class TransportGpsSyncService(models.AbstractModel):
                     "latitude": created.latitude,
                     "longitude": created.longitude,
                     "speed": created.speed,
+                    "source": created.source,
                 }
 
         if latest_position and update_vehicle_state and (
@@ -285,6 +305,7 @@ class TransportGpsSyncService(models.AbstractModel):
                     "last_gps_latitude": latest_position["latitude"],
                     "last_gps_longitude": latest_position["longitude"],
                     "last_gps_speed": latest_position["speed"],
+                    "last_gps_source": latest_position["source"],
                 }
             )
 
@@ -295,13 +316,22 @@ class TransportGpsSyncService(models.AbstractModel):
 
     def sync_all_vehicles(self) -> int:
         """Scheduled job to synchronize all active tracked vehicles."""
+        simulations = self.env["transport.trip"].sudo().search([
+            ("live_simulation_state", "=", "running"),
+        ])
         vehicles = self.env["fleet.vehicle"].search(
             [("gps_tracking_enabled", "=", True)]
-        )
+        ) | simulations.vehicle_id
+        simulations_by_vehicle = {trip.vehicle_id.id: trip for trip in simulations}
         total_created = 0
         for vehicle in vehicles:
             try:
-                total_created += self.sync_vehicle_positions(vehicle)
+                simulation = simulations_by_vehicle.get(vehicle.id)
+                if simulation:
+                    simulation._advance_live_simulation()
+                total_created += self.sync_vehicle_positions(
+                    vehicle, simulation_start=simulation.live_simulation_started_at if simulation else None,
+                )
             except Exception as exc:
                 _logger.error(
                     "Unexpected error syncing vehicle %s: %s",

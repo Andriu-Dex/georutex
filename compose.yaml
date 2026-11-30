@@ -43,6 +43,7 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-${SMTP_PASS:-}}
       SMTP_FROM: ${SMTP_FROM:-}
       TRACCAR_API_BASE_URL: ${TRACCAR_API_BASE_URL:-http://traccar:8082}
+      TRACCAR_OSMAND_URL: ${TRACCAR_OSMAND_URL:-http://traccar:5055}
       TRACCAR_API_USERNAME: ${TRACCAR_API_USERNAME:-}
       TRACCAR_API_PASSWORD: ${TRACCAR_API_PASSWORD:-}
     entrypoint: ["python3", "/usr/local/bin/georutex-entrypoint.py"]

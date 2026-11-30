@@ -126,6 +126,8 @@
                 <header>
                     <button name="action_schedule" string="Confirmar programación" type="object" class="oe_highlight" attrs="{'invisible': [('state', '!=', 'draft')]}" groups="uta_transport_monitor.group_transport_manager"/>
                     <button name="action_start" string="Iniciar recorrido" type="object" class="oe_highlight" attrs="{'invisible': [('state', '!=', 'scheduled')]}" groups="uta_transport_monitor.group_transport_manager"/>
+                    <button name="action_start_live_simulation" string="Simular recorrido en vivo" type="object" attrs="{'invisible': ['|', '|', ('state', '!=', 'scheduled'), ('source_type', '!=', 'simulated'), ('live_simulation_state', '=', 'running')]}" groups="uta_transport_monitor.group_transport_manager"/>
+                    <button name="action_stop_live_simulation" string="Detener simulación" type="object" attrs="{'invisible': [('live_simulation_state', '!=', 'running')]}" groups="uta_transport_monitor.group_transport_manager"/>
                     <button name="action_complete" string="Finalizar recorrido" type="object" class="btn-success" attrs="{'invisible': [('state', '!=', 'in_progress')]}" groups="uta_transport_monitor.group_transport_manager"/>
                     <button name="action_driver_complete" string="Finalizar recorrido" type="object" class="btn-success" attrs="{'invisible': [('state', '!=', 'in_progress')]}" groups="uta_transport_monitor.group_transport_driver,!uta_transport_monitor.group_transport_manager"/>
                     <button name="action_evaluate_trip" string="Evaluar recorrido" type="object" class="btn-secondary" icon="fa-check-circle" attrs="{'invisible': [('state', '!=', 'completed')]}" groups="uta_transport_monitor.group_transport_manager,uta_transport_monitor.group_transport_analyst"/>
@@ -135,6 +137,10 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,scheduled,in_progress,completed,cancelled"/>
                 </header>
                 <sheet>
+                    <group groups="uta_transport_monitor.group_transport_manager" attrs="{'invisible': [('source_type', '!=', 'simulated')]}">
+                        <field name="live_simulation_state"/>
+                        <field name="live_simulation_progress" nolabel="1" attrs="{'invisible': [('live_simulation_state', 'not in', ('running', 'done'))]}"/>
+                    </group>
                     <div class="o_georutex_trip_map_backdrop">
                         <field name="id" widget="trip_map_widget" nolabel="1"/>
                     </div>
@@ -150,11 +156,11 @@
                     </div>
                     <div class="alert alert-info mb-3" role="status" groups="uta_transport_monitor.group_transport_manager"
                          attrs="{'invisible': [('state', '!=', 'scheduled')]}">
-                        <strong>Siguiente paso:</strong> cuando el vehículo salga, verifique que Traccar Client esté activo en el teléfono y pulse «Iniciar recorrido».
+                        <strong>Siguiente paso:</strong> verifique que Traccar Client esté activo en el teléfono. El recorrido se inicia solo cuando el vehículo pasa por el origen; también puede pulsar «Iniciar recorrido».
                     </div>
                     <div class="alert alert-info mb-3" role="status" groups="uta_transport_monitor.group_transport_manager"
                          attrs="{'invisible': ['|', ('state', '!=', 'in_progress'), ('is_schedule_overdue', '=', True)]}">
-                        <strong>Recorrido en curso.</strong> Las posiciones llegan solas; use «Sincronizar GPS» para traerlas ahora. Al llegar al destino, pulse «Finalizar recorrido».
+                        <strong>Recorrido en curso.</strong> Las posiciones llegan solas y el recorrido se finaliza automáticamente al llegar al destino; también puede pulsar «Finalizar recorrido».
                     </div>
                     <div class="alert alert-info mb-3" role="status" groups="uta_transport_monitor.group_transport_manager,uta_transport_monitor.group_transport_analyst"
                          attrs="{'invisible': ['|', ('state', '!=', 'completed'), ('evaluation_count', '!=', 0)]}">

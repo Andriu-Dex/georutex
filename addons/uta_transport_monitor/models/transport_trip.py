@@ -8,6 +8,8 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .transport_route_version import format_duration_spanish
 from ..domain.geo import haversine_distance, is_valid_coordinate
 
+MANAGER_GROUP = "uta_transport_monitor.group_transport_manager"
+
 
 class TransportTrip(models.Model):
     """Operational trip instance for a vehicle on a route."""
@@ -74,6 +76,18 @@ class TransportTrip(models.Model):
         index=True,
         copy=False,
         help="Identificador del lote del simulador que generó este recorrido.",
+    )
+    live_simulation_state = fields.Selection(
+        [("idle", "Sin iniciar"), ("running", "En ejecución"),
+         ("done", "Terminada"), ("stopped", "Detenida")],
+        string="Simulación en vivo", default="idle", readonly=True, copy=False,
+        groups=MANAGER_GROUP,
+    )
+    live_simulation_track = fields.Text(readonly=True, copy=False, groups=MANAGER_GROUP)
+    live_simulation_started_at = fields.Datetime(readonly=True, copy=False, groups=MANAGER_GROUP)
+    live_simulation_sent = fields.Integer(readonly=True, copy=False, groups=MANAGER_GROUP)
+    live_simulation_progress = fields.Char(
+        compute="_compute_live_simulation_progress", groups=MANAGER_GROUP,
     )
     state = fields.Selection(
         selection=[
@@ -1078,6 +1092,34 @@ class TransportTrip(models.Model):
             "target": "current",
         }
 
+    @api.depends("live_simulation_sent", "live_simulation_track")
+    def _compute_live_simulation_progress(self):
+        for trip in self:
+            total = len(json.loads(trip.live_simulation_track or "[]"))
+            trip.live_simulation_progress = f"Tramas enviadas: {trip.live_simulation_sent} de {total}"
+
+    def _check_live_simulation_access(self):
+        self.ensure_one()
+        if not self.env.user.has_group(MANAGER_GROUP):
+            raise AccessError("Solo los gestores de transporte pueden controlar la simulación en vivo.")
+        self.check_access_rights("write")
+        self.check_access_rule("write")
+
+    def action_start_live_simulation(self):
+        self._check_live_simulation_access()
+        return self.env["transport.trip.simulation.service"]._start_live_simulation(self)
+
+    def action_stop_live_simulation(self):
+        self._check_live_simulation_access()
+        if not self.env["transport.gps.sync.service"]._lock_vehicle(self.vehicle_id):
+            raise UserError("El vehículo se está sincronizando. Inténtalo de nuevo.")
+        self.live_simulation_state = "stopped"
+        return True
+
+    def _advance_live_simulation(self):
+        self.ensure_one()
+        self.env["transport.trip.simulation.service"]._advance_live_simulation(self)
+
     def action_live_refresh(self):
         self.ensure_one()
         self.check_access_rights("read")
@@ -1090,10 +1132,20 @@ class TransportTrip(models.Model):
             and self.driver_id != user.partner_id
         ):
             raise AccessError("Solo puedes actualizar el GPS de tus propios recorridos.")
-        if self.state != "in_progress":
+        trip = self.sudo()
+        simulation_state = trip.live_simulation_state
+        if simulation_state == "running":
+            trip._advance_live_simulation()
+        elif self.state != "in_progress" and not (
+            self.state == "scheduled" and simulation_state == "done"
+        ):
             return False
         sync_service = self.env["transport.gps.sync.service"].sudo()
-        return bool(sync_service.sync_vehicle_positions(self.sudo().vehicle_id, live_poll=True))
+        return bool(sync_service.sync_vehicle_positions(
+            trip.vehicle_id, live_poll=True,
+            simulation_start=trip.live_simulation_started_at
+            if simulation_state in ("running", "done") else None,
+        ))
 
     def action_evaluate_trip(self):
         """Trigger automated evaluation engine for this trip (Phase 4)."""
@@ -1263,7 +1315,7 @@ class TransportTrip(models.Model):
                 "has_coordinates": bool(
                     veh.last_gps_latitude and veh.last_gps_longitude
                 ),
-                "is_simulated": veh.is_simulated,
+                "is_simulated": veh.is_simulated or veh.last_gps_source == "simulated",
             })
 
         # Own incidents (record-rule filtered)
@@ -1880,6 +1932,10 @@ class TransportTrip(models.Model):
             "trip_id": self.id,
             "name": self.name,
             "state": self.state,
+            **({
+                "live_simulation_state": self.live_simulation_state,
+                "live_simulation_progress": self.live_simulation_progress,
+            } if self.env.user.has_group(MANAGER_GROUP) else {}),
             "source_type": self.source_type,
             "vehicle_id": self.vehicle_id.id if self.vehicle_id else False,
             "vehicle_name": self.vehicle_id.name if self.vehicle_id else "",

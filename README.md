@@ -128,6 +128,14 @@ docker exec -i -e GRX_SIM_PURGE=all georutex-odoo sh -c \
   'odoo shell -c /etc/odoo/odoo.conf --db_host=$HOST --db_user=$USER --db_password=$PASSWORD -d georutex --no-http' < scripts/simulate_trips.py
 ```
 
+### Demostración en vivo
+
+Como gestor, crea y programa un recorrido de tipo **Simulado** en una ruta corta, por ejemplo, una que salga del laboratorio de la universidad. Usa un vehículo vinculado a un dispositivo registrado en Traccar y mantén apagado el envío GPS del teléfono asociado durante la simulación.
+
+Abre el recorrido, pulsa **Simular recorrido en vivo** y deja el formulario abierto para actualizar el mapa cada 5 segundos. El recorrido se reprograma para 30 segundos después y las tramas empiezan a llegar a Traccar al alcanzar la hora de inicio. Odoo inicia el recorrido en el origen, lo finaliza al llegar al destino y lo evalúa automáticamente. Los datos se identifican como **Simulado**. Si cierras el formulario, la sincronización programada continúa cada minuto.
+
+Para una demostración física, programa un recorrido de datos reales y usa Traccar Client en un teléfono durante el trayecto real.
+
 ## 7. Pruebas
 
 ```bash

@@ -21,3 +21,4 @@ from . import test_usability_enhancements  # noqa: F401
 from . import test_driver_signup_flow  # noqa: F401
 from . import test_trip_simulation  # noqa: F401
 from . import test_trip_auto_progress  # noqa: F401
+from . import test_live_simulation  # noqa: F401

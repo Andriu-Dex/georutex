@@ -120,6 +120,10 @@ class FleetVehicle(models.Model):
         string="Última posición GPS (UTC)",
         readonly=True,
     )
+    last_gps_source = fields.Selection(
+        [("real", "Real"), ("simulated", "Simulado"), ("unverified", "No verificado")],
+        string="Fuente del último GPS", readonly=True, copy=False,
+    )
     last_gps_latitude = fields.Float(
         string="Última latitud",
         digits=(10, 6),
@@ -320,7 +324,7 @@ class FleetVehicle(models.Model):
                 "fix_time_local": v.last_gps_time_local or "Sin datos",
                 "freshness": v.gps_freshness_state or "no_data",
                 "age_seconds": v.last_gps_age_seconds or 0,
-                "is_simulated": v.is_simulated,
+                "is_simulated": v.is_simulated or v.last_gps_source == "simulated",
                 "is_physical_accredited": v.is_physical_accredited,
                 "has_coordinates": bool(
                     v.last_gps_latitude and v.last_gps_longitude
@@ -387,7 +391,7 @@ class FleetVehicle(models.Model):
             "fix_time_local": self.last_gps_time_local or "Sin datos",
             "freshness": self.gps_freshness_state or "no_data",
             "age_seconds": self.last_gps_age_seconds or 0,
-            "is_simulated": self.is_simulated,
+            "is_simulated": self.is_simulated or self.last_gps_source == "simulated",
             "is_physical_accredited": self.is_physical_accredited,
             "history_trail": history_trail,
         }

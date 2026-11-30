@@ -7,18 +7,26 @@ engine, so every KPI is computed rather than written.
 """
 
 from datetime import datetime, timedelta, timezone
+import json
+import logging
 import random
 import zoneinfo
 
-from odoo import api, models
+from psycopg2.errors import LockNotAvailable
+
+from odoo import api, fields, models
 from odoo.exceptions import UserError
 
-from ..domain.simulation import build_track, pick_scenario
+from ..domain.simulation import SCENARIO_ON_TIME, build_track, pick_scenario
+from ..integrations import osmand_sender
+from ..integrations.traccar_client import TraccarError
+from .trip_service import AUTO_FINISH_MIN_DURATION
 
 LOCAL_TZ = zoneinfo.ZoneInfo("America/Guayaquil")
 SERVICE_START_HOUR = 6
 SERVICE_END_HOUR = 20
 TURNAROUND = timedelta(minutes=15)
+_logger = logging.getLogger(__name__)
 
 
 class TransportTripSimulationService(models.AbstractModel):
@@ -114,16 +122,7 @@ class TransportTripSimulationService(models.AbstractModel):
         })
         trip.action_schedule()
 
-        polyline = self.env["transport.trip.evaluation.service"]._get_polyline_coordinates(trip)
-        stops = [
-            {
-                "lat": stop.latitude,
-                "lon": stop.longitude,
-                "offset_s": stop.planned_offset_seconds,
-                "stop_type": stop.stop_type,
-            }
-            for stop in version.stop_ids
-        ]
+        polyline, stops = self._track_inputs(trip)
         track = build_track(
             polyline,
             stops,
@@ -161,6 +160,133 @@ class TransportTripSimulationService(models.AbstractModel):
         trip.write({"manual_start_utc": False, "manual_end_utc": False})
         self.env["transport.trip.evaluation.service"].evaluate_trip(trip)
         return trip
+
+    def _track_inputs(self, trip):
+        polyline = self.env["transport.trip.evaluation.service"]._get_polyline_coordinates(trip)
+        stops = [
+            {
+                "lat": stop.latitude,
+                "lon": stop.longitude,
+                "offset_s": stop.planned_offset_seconds,
+                "stop_type": stop.stop_type,
+            }
+            for stop in trip.route_version_id.stop_ids
+        ]
+        return polyline, stops
+
+    def _start_live_simulation(self, trip):
+        vehicle = trip.vehicle_id
+        sync = self.env["transport.gps.sync.service"]
+        if not sync._lock_vehicle(vehicle):
+            raise UserError("El vehículo se está sincronizando. Inténtalo de nuevo.")
+        if trip.state != "scheduled" or trip.source_type != "simulated":
+            raise UserError(
+                "La simulación en vivo solo aplica a recorridos programados como «Simulado»."
+            )
+        if not vehicle.traccar_unique_id:
+            raise UserError("El vehículo debe tener un identificador único de Traccar.")
+        if not vehicle.traccar_device_id:
+            # Traccar rejects frames from unknown devices.
+            vehicle.sudo()._register_traccar_device()
+            if not vehicle.traccar_device_id:
+                raise UserError(
+                    "El vehículo no está registrado en el servidor GPS y no se pudo "
+                    "registrar ahora. Revise la conexión con Traccar e intente de nuevo."
+                )
+        if trip.search_count([
+            ("vehicle_id", "=", vehicle.id),
+            "|", ("live_simulation_state", "=", "running"), ("state", "=", "in_progress"),
+        ]):
+            raise UserError("El vehículo ya tiene un recorrido en curso o una simulación activa.")
+
+        now = fields.Datetime.now()
+        if self.env["transport.vehicle.position"].sudo().search_count([
+            ("vehicle_id", "=", vehicle.id),
+            ("source", "=", "real"),
+            ("is_valid", "=", True),
+            ("fix_time", ">=", now - timedelta(minutes=5)),
+        ]):
+            raise UserError("El vehículo recibió GPS real en los últimos 5 minutos.")
+
+        start = now + timedelta(seconds=30)
+        duration = trip.scheduled_duration_s
+        polyline, stops = self._track_inputs(trip)
+        if len(polyline) < 2:
+            raise UserError("La ruta debe tener un trazado de referencia para simularla.")
+        track = build_track(
+            polyline, stops, start, duration, SCENARIO_ON_TIME, random.Random(trip.id),
+            interval_s=5,
+        )
+        if len(track) < 2:
+            raise UserError("La ruta debe permitir generar al menos dos posiciones GPS.")
+        # Remove the scenario's random start delay. Use the actual geofence
+        # centers at both ends, even if the reference line ends elsewhere.
+        first_fix = track[0]["fix_time"]
+        for point in track:
+            point["offset_s"] = int((point.pop("fix_time") - first_fix).total_seconds())
+        for point, stop_type in ((track[0], "origin"), (track[-1], "destination")):
+            stop = next(stop for stop in stops if stop["stop_type"] == stop_type)
+            point.update(latitude=stop["lat"], longitude=stop["lon"], accuracy=0.0)
+        track[-1]["offset_s"] = max(
+            track[-1]["offset_s"], int(AUTO_FINISH_MIN_DURATION.total_seconds()),
+        )
+        trip.write({
+            "scheduled_start_utc": start,
+            "scheduled_end_utc": start + timedelta(seconds=duration),
+            "live_simulation_state": "running",
+            "live_simulation_track": json.dumps(track),
+            "live_simulation_started_at": start,
+            "live_simulation_sent": 0,
+        })
+        trip._generate_scheduled_stop_visits()
+        return True
+
+    def _advance_live_simulation(self, trip):
+        vehicle = trip.vehicle_id
+        if not self.env["transport.gps.sync.service"]._lock_vehicle(vehicle):
+            return
+        # Lock the cursor row before external I/O so a stale concurrent
+        # transaction cannot resend positions using an older counter.
+        try:
+            with self.env.cr.savepoint():
+                self.env.cr.execute(
+                    "SELECT id FROM transport_trip WHERE id = %s FOR UPDATE NOWAIT",
+                    [trip.id],
+                )
+        except LockNotAvailable:
+            return
+        if trip.live_simulation_state != "running":
+            return
+        if trip.source_type != "simulated" or trip.state not in (
+            "scheduled", "in_progress", "completed",
+        ):
+            trip.live_simulation_state = "stopped"
+            return
+
+        now = fields.Datetime.now()
+        track = json.loads(trip.live_simulation_track)
+        sent = trip.live_simulation_sent
+        unique_id = vehicle.traccar_unique_id or ""
+        for point in track[sent:sent + 30]:
+            due = trip.live_simulation_started_at + timedelta(seconds=point["offset_s"])
+            if due > now:
+                break
+            try:
+                osmand_sender.send_position(
+                    unique_id, latitude=point["latitude"], longitude=point["longitude"],
+                    timestamp=int(due.replace(tzinfo=timezone.utc).timestamp()),
+                    speed=point["speed_kmh"] / 1.852, accuracy=point["accuracy"],
+                    bearing=point.get("bearing"),
+                )
+            except TraccarError:
+                masked_id = "***" + unique_id[-4:] if len(unique_id) > 4 else "***"
+                _logger.warning("OsmAnd send failed for device %s on trip %s.", masked_id, trip.id)
+                break
+            sent += 1
+        if sent == len(track):
+            trip.write({"live_simulation_sent": sent, "live_simulation_state": "done"})
+        elif sent != trip.live_simulation_sent:
+            trip.live_simulation_sent = sent
 
     @api.model
     def purge(self, batch=None):
