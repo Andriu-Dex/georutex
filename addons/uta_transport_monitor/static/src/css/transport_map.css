@@ -39,6 +39,87 @@
     flex-wrap: wrap;
 }
 
+.o_georutex_trip_overview {
+    --trip-planned-color: #475569;
+    --trip-recorded-color: var(--grx-brand-primary, #1854e6);
+    --trip-deviation-color: #c62828;
+    --trip-panel-height: clamp(360px, 54vh, 500px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    width: 100%;
+    margin-bottom: 18px;
+}
+
+.o_georutex_trip_overview .o_georutex_map_container {
+    display: flex;
+    flex-direction: column;
+    height: var(--trip-panel-height);
+    min-height: 0;
+}
+
+.o_georutex_trip_map_viewport {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.o_georutex_trip_map_legend {
+    position: absolute;
+    z-index: 2;
+    top: 10px;
+    right: 10px;
+    padding: 6px 10px;
+    border: 1px solid var(--grx-ops-border, #e5e7eb);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--grx-ink-primary, #111827);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.o_georutex_trip_map_legend li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.o_georutex_trip_map_legend span {
+    width: 18px;
+    border-top: 3px solid var(--trip-recorded-color);
+}
+
+.o_georutex_trip_map_legend .is-planned {
+    border-top: 3px dashed var(--trip-planned-color);
+}
+
+.o_georutex_trip_map_legend .is-deviation {
+    border-top: 6px solid var(--trip-deviation-color);
+}
+
+.o_georutex_trip_planned_path { stroke: var(--trip-planned-color); }
+.o_georutex_trip_recorded_path { stroke: var(--trip-recorded-color); }
+.o_georutex_trip_recorded_point { fill: var(--trip-recorded-color); }
+.o_georutex_trip_deviation_path { stroke: var(--trip-deviation-color); }
+.o_georutex_trip_deviation_path:focus-visible { stroke: #8e1717; stroke-width: 9px; }
+
+.o_georutex_trip_timeline {
+    border: 1px solid var(--grx-ops-border, #e5e7eb);
+    border-radius: var(--grx-ops-radius-md, 14px);
+    background: var(--grx-ops-surface, #fff);
+}
+
+@media (min-width: 992px) {
+    .o_georutex_trip_overview.has-timeline {
+        grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    }
+
+    .o_georutex_trip_timeline {
+        height: var(--trip-panel-height);
+        overflow-y: auto;
+    }
+}
+
 .o_georutex_badge {
     display: inline-flex;
     align-items: center;
@@ -432,4 +513,10 @@
     .georutex-pulse-ring {
         animation: none;
     }
+}
+
+/* The stat buttons sit below the map/timeline overview here, not at the sheet top. */
+.o_form_view .oe_button_box.o_georutex_trip_buttons {
+    margin-top: 0;
+    margin-bottom: 12px;
 }

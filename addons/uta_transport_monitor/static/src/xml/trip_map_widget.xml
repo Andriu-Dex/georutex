@@ -3,7 +3,7 @@
 
     <!-- Template for Trip Map Widget inside transport.trip form -->
     <t t-name="uta_transport_monitor.TripMapWidget" owl="1">
-        <div class="w-100">
+        <div class="o_georutex_trip_overview" t-att-class="state.timeline ? 'has-timeline' : ''">
             <div class="o_georutex_trip_map_backdrop">
                 <div class="o_georutex_map_container">
                     <div class="o_georutex_map_toolbar">
@@ -39,7 +39,14 @@
                             </button>
                         </div>
                     </div>
-                    <div t-ref="mapContainer" class="o_georutex_map"/>
+                    <div class="o_georutex_trip_map_viewport">
+                        <div t-ref="mapContainer" class="o_georutex_map"/>
+                        <ul class="o_georutex_trip_map_legend list-unstyled mb-0" aria-label="Leyenda del mapa">
+                            <li><span class="is-planned" aria-hidden="true"/>Ruta planificada</li>
+                            <li><span class="is-recorded" aria-hidden="true"/>Recorrido</li>
+                            <li><span class="is-deviation" aria-hidden="true"/>Desvío</li>
+                        </ul>
+                    </div>
                 </div>
             </div>
             <TripLiveTimeline t-if="state.timeline" timeline="state.timeline"/>
@@ -47,7 +54,7 @@
     </t>
 
     <t t-name="uta_transport_monitor.TripLiveTimeline" owl="1">
-        <section class="p-3 border-top" aria-label="Línea de tiempo del recorrido">
+        <section class="o_georutex_trip_timeline p-3" tabindex="0" aria-label="Línea de tiempo del recorrido">
             <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                 <h3 class="h5 mb-0">Línea de tiempo</h3>
                 <span t-if="props.timeline.source_type === 'simulated'" class="badge bg-secondary">Simulado</span>

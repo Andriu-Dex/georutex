@@ -417,9 +417,25 @@
 .o_web_client .o_form_view .o_form_status_indicator_buttons .btn { min-height: 34px; }
 .o_web_client .o_form_view .o_form_sheet_bg { padding-bottom: 40px; }
 
-/* Trip form: map becomes a normal in-flow block (no fixed backdrop) */
-.o_web_client .o_georutex_trip_form .o_georutex_trip_map_backdrop { position: relative; margin-bottom: 18px; }
 .o_web_client .o_georutex_trip_form .o_georutex_trip_drawer_handle { display: none; }
+
+.o_georutex_simulation_status {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.35rem;
+    padding: 0.25rem 0.65rem;
+    border-radius: var(--grx-ops-radius-sm);
+    color: var(--grx-ink-primary);
+    background: var(--grx-brand-tint);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.o_georutex_simulation_status .o_field_widget {
+    display: inline;
+    margin: 0;
+}
 
 /* ---------- 5. Incident form & Compact Header ---------- */
 .o_web_client .o_georutex_incident_form .o_georutex_incident_card_header {
@@ -2338,6 +2354,24 @@ button.grx-metric-card:hover { border-color: var(--grx-brand-primary); box-shado
     min-width: 44px;
     min-height: 44px;
     line-height: 44px;
+}
+
+.o_web_client .o_modal_full .grx-driver-dialog .modal-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.o_web_client .o_modal_full .grx-driver-dialog .modal-header > .fa-arrow-left {
+    position: static;
+    flex: 0 0 44px;
+    margin: 0;
+}
+
+.o_web_client .o_modal_full .grx-driver-dialog .modal-title {
+    position: static;
+    min-width: 0;
+    margin: 0;
 }
 
 .grx-driver-home button.grx-ledger-row {

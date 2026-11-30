@@ -256,12 +256,12 @@ export class TripMapWidget extends Component {
 
         const bounds = [];
 
-        // 1. Reference route polyline (Blue)
+        // 1. Reference route polyline
         if (data.reference_polyline && data.reference_polyline.length > 0) {
             this.layers.reference = window.L.polyline(data.reference_polyline, {
-                color: "#1976D2",
-                weight: 5,
-                opacity: 0.75,
+                className: "o_georutex_trip_planned_path",
+                weight: 7,
+                opacity: 0.85,
                 dashArray: "6, 8",
             }).addTo(this.map);
             this.layers.reference.bindPopup(`<strong>Ruta Programada:</strong> ${data.route_name}`);
@@ -314,15 +314,15 @@ export class TripMapWidget extends Component {
             this.layers.stops = stopGroup;
         }
 
-        // 3. Recorded GPS trajectory (Purple line)
+        // 3. Recorded GPS trajectory
         if (data.positions && data.positions.length > 0) {
             const gpsCoords = data.positions.map((p) => [p.latitude, p.longitude]);
             gpsCoords.forEach((pt) => bounds.push(pt));
 
             this.layers.trajectory = window.L.polyline(gpsCoords, {
-                color: "#7B1FA2",
-                weight: 4,
-                opacity: 0.85,
+                className: "o_georutex_trip_recorded_path",
+                weight: 3,
+                opacity: 1,
             }).addTo(this.map);
 
             const deviationPaths = [];
@@ -339,21 +339,13 @@ export class TripMapWidget extends Component {
                     deviationPaths.push(gpsCoords.slice(from, pointIndex));
                 }
             }
-            if (deviationPaths.length) {
-                this.layers.deviations = window.L.polyline(deviationPaths, {
-                    color: "#C62828",
-                    weight: 5,
-                    opacity: 1,
-                }).addTo(this.map);
-            }
-
             const ptsGroup = window.L.layerGroup().addTo(this.map);
             this.layers.positions = ptsGroup;
             data.positions.forEach((p, idx) => {
                 const circle = window.L.circleMarker([p.latitude, p.longitude], {
-                    radius: 3,
-                    color: "#7B1FA2",
-                    fillColor: p.source === "real" ? "#2E7D32" : "#E65100",
+                    className: "o_georutex_trip_recorded_point",
+                    radius: 2.5,
+                    color: "#fff",
                     fillOpacity: 0.9,
                     weight: 1,
                 }).addTo(ptsGroup);
@@ -368,6 +360,19 @@ export class TripMapWidget extends Component {
                     </div>
                 `);
             });
+
+            if (deviationPaths.length) {
+                this.layers.deviations = window.L.polyline(deviationPaths, {
+                    className: "o_georutex_trip_deviation_path",
+                    weight: 6,
+                    opacity: 1,
+                }).addTo(this.map);
+                const path = this.layers.deviations.getElement();
+                path.setAttribute("tabindex", "0");
+                path.setAttribute("role", "img");
+                path.setAttribute("aria-label", "Desvío de ruta");
+                this.layers.deviations.bindTooltip("Desvío de ruta", { sticky: true });
+            }
 
             // 4. Latest position bus marker
             if (data.latest_position) {
