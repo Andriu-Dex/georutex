@@ -79,6 +79,8 @@ No trasladar automáticamente a Python puro cualquier fórmula que necesite cont
 - Las fórmulas y denominadores oficiales no se redefinen aquí: ver `requirements.md`, sección 8. Las tolerancias configurables están en sección 7.
 - Persistir información suficiente en Odoo para historial y trazabilidad; no realizar escritura directa a la base interna de Traccar.
 - El mapa y la línea de tiempo del recorrido comparten el refresco descrito en RF-21. La línea de tiempo consulta las mismas reglas que la evaluación. La ingesta en vivo notifica los desíos recién confirmados y la evaluación registra las incidencias correspondientes (RF-24 y RF-28).
+- El inicio del conductor consume `transport.trip.get_driver_home_data()` para mostrar su recorrido activo o su primera salida programada desde el inicio del día en Guayaquil. Durante un recorrido activo, el cliente solicita `action_live_refresh()` cada cinco segundos y vuelve a consultar los datos. El progreso y la siguiente parada proceden de `get_live_timeline()` (RF-20/21/23/24).
+- El envío rápido `transport.incident.submit_quick_justification()` valida la asignación del conductor y las reglas de acceso de Odoo. Comparte el formato del asistente y registra el descargo pendiente de revisión (RF-29).
 
 ### 4.2. Exportación a Power BI (Alternativa B)
 

@@ -2322,3 +2322,142 @@ button.grx-metric-card:hover { border-color: var(--grx-brand-primary); box-shado
     .o_web_client .o_main_navbar .o_menu_systray > div > button { padding-left: 6px; padding-right: 6px; }
 }
 
+.grx-driver-home .grx-ops-container {
+    max-width: 900px;
+}
+
+.grx-driver-home button,
+.grx-driver-dialog button,
+.grx-driver-submit {
+    min-height: 44px;
+}
+
+.grx-driver-home button.grx-btn--icon,
+.grx-driver-dialog .btn-close,
+.grx-driver-home .leaflet-control-zoom a {
+    min-width: 44px;
+    min-height: 44px;
+    line-height: 44px;
+}
+
+.grx-driver-home button.grx-ledger-row {
+    width: 100%;
+    border-width: 0 0 1px;
+    background-color: transparent;
+    color: inherit;
+    text-align: left;
+}
+
+.grx-driver-home button.grx-ledger-row:hover {
+    background-color: var(--grx-ops-hover);
+}
+
+.grx-driver-home .grx-ledger-row .grx-item-sub {
+    display: block;
+}
+
+.grx-driver-summary {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+    padding: clamp(14px, 4vw, 24px);
+    overflow-wrap: anywhere;
+}
+
+.grx-driver-summary h2 {
+    margin: 0;
+    font-size: clamp(1.2rem, 4.5vw, 1.45rem);
+    font-weight: 700;
+}
+
+.grx-driver-summary h2#grx-driver-trip-heading {
+    font-size: clamp(1.55rem, 6vw, 2.2rem);
+}
+
+.grx-driver-summary p {
+    margin: 0;
+}
+
+.grx-driver-summary .grx-driver-main-action {
+    min-height: 54px;
+    margin-top: 4px;
+    font-size: 1rem;
+    white-space: normal;
+}
+
+.grx-driver-fact {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.grx-driver-hint,
+.grx-driver-row small {
+    color: var(--grx-ink-secondary);
+}
+
+.grx-driver-progress {
+    width: 100%;
+    height: 12px;
+    accent-color: var(--grx-brand-primary);
+}
+
+.grx-driver-badges,
+.grx-driver-secondary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.grx-driver-summary.grx-driver-pending {
+    background: #fffbeb;
+    border-color: #e6c675;
+}
+
+.grx-driver-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 8px 0;
+    border: 0;
+    border-top: 1px solid var(--grx-ops-border);
+    background: transparent;
+    color: inherit;
+    text-align: left;
+}
+
+.grx-driver-row small {
+    display: block;
+}
+
+.grx-driver-row > .grx-num {
+    flex-shrink: 0;
+}
+
+.grx-driver-home .grx-driver-more {
+    align-self: start;
+}
+
+.grx-driver-details:not([hidden]),
+.grx-driver-reasons {
+    display: grid;
+    gap: 12px;
+}
+
+.grx-driver-reasons {
+    gap: 6px;
+}
+
+.grx-driver-reasons .grx-btn {
+    justify-content: start;
+    padding: 8px 12px;
+    border-radius: 20px;
+    text-align: left;
+    white-space: normal;
+}
+
+.grx-driver-submit {
+    width: 100%;
+}
+

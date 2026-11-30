@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <t t-name="uta_transport_monitor.GeoRutexDriverHomeAction" owl="1">
-        <div class="grx-ops-page grx-driver-home" t-ref="driverHomeRoot">
+        <div class="grx-ops-page grx-driver-home">
             <div class="grx-ops-container">
-                <!-- 1. PREMIUM LIGHT DRIVER HEADER -->
                 <header class="grx-page-header grx-page-header--compact">
                     <div class="grx-page-heading">
                         <div class="grx-eyebrow">
@@ -15,32 +14,6 @@
                             Hola, <t t-esc="state.driverName || 'Conductor'"/>
                         </h1>
                     </div>
-                    <div class="grx-header-actions">
-                        <span t-if="this.primaryVehicle or state.featuredTrip" class="grx-status-chip">
-                            <span t-attf-class="grx-dot #{this.gpsStatusInfo.dot}"/>
-                            <span><t t-esc="this.gpsStatusInfo.label"/></span>
-                        </span>
-                        <span class="grx-status-chip grx-num">
-                            <i class="fa fa-clock-o" aria-hidden="true"/>
-                            <span><t t-esc="state.localTimeLabel || 'ECT'"/></span>
-                        </span>
-                        <button type="button"
-                                class="grx-btn grx-btn--icon"
-                                t-on-click="() => this.loadDriverHome(true)"
-                                t-att-disabled="state.isLoading"
-                                title="Actualizar jornada"
-                                aria-label="Actualizar jornada">
-                            <i t-attf-class="fa fa-refresh #{state.isLoading ? 'fa-spin' : ''}" aria-hidden="true"/>
-                        </button>
-                        <button type="button"
-                                class="grx-btn grx-btn--primary"
-                                t-att-disabled="!this.hasAnyTrips"
-                                t-att-title="this.hasAnyTrips ? 'Reportar novedad en tu recorrido' : 'Necesitas al menos un recorrido asignado para reportar una incidencia'"
-                                t-on-click="() => this.openNewIncident(state.featuredTrip ? state.featuredTrip.id : false)">
-                            <i class="fa fa-exclamation-triangle" aria-hidden="true"/>
-                            <span>Reportar incidencia</span>
-                        </button>
-                    </div>
                 </header>
 
                 <!-- Error Alert State -->
@@ -49,355 +22,294 @@
                     <button type="button" class="grx-btn grx-btn--sm" t-on-click="() => this.loadDriverHome(false)">Reintentar</button>
                 </div>
 
-                <!-- CASE A: UNASSIGNED DRIVER STAGE -->
-                <t t-if="!state.featuredTrip and !state.isLoading">
-                    <section class="grx-drv-unassigned-card">
-                        <div class="grx-drv-unassigned-main">
-                            <div class="grx-drv-unassigned-icon" aria-hidden="true">
-                                <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
-                                    <path d="M5 19V9a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2Z" stroke="currentColor" stroke-width="1.8"/>
-                                    <path d="M5 13h18" stroke="currentColor" stroke-width="1.6"/>
-                                    <circle cx="9.5" cy="17" r="1.4" fill="currentColor"/>
-                                    <circle cx="18.5" cy="17" r="1.4" fill="currentColor"/>
-                                    <path d="M8 21v2M20 21v2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-                                </svg>
+                <section t-if="state.isLoading" class="grx-surface-panel grx-driver-summary" role="status">
+                    Cargando tu jornada…
+                </section>
+                <t t-elif="!state.error">
+                    <t t-set="hero" t-value="state.hero"/>
+                    <t t-set="trip" t-value="hero.trip"/>
+                    <section class="grx-surface-panel grx-driver-summary" aria-labelledby="grx-driver-trip-heading">
+                        <t t-if="hero.mode === 'none'">
+                            <h2 id="grx-driver-trip-heading">No tienes recorridos programados</h2>
+                            <button type="button" class="grx-btn grx-btn--primary grx-driver-main-action" t-on-click="openMyTrips">Ver mis recorridos</button>
+                        </t>
+                        <t t-else="">
+                            <div class="grx-driver-badges" t-if="hero.mode === 'in_progress' or trip.source_type === 'simulated'">
+                                <span t-if="hero.mode === 'in_progress'" class="grx-pill is-blue">En curso</span>
+                                <span t-if="trip.source_type === 'simulated'" class="grx-pill is-amber" t-esc="trip.source_label"/>
+                                <span t-if="hero.off_route" class="grx-pill is-red"><i class="fa fa-exclamation-triangle" aria-hidden="true"/> Fuera de ruta</span>
                             </div>
-                            <div class="grx-drv-unassigned-copy">
-                                <span class="grx-pill is-blue mb-2">Jornada en espera</span>
-                                <h2>Sin recorrido asignado en este momento</h2>
-                                <p>
-                                    Cuando el coordinador programe tu próxima ruta, aparecerán aquí tu recorrido activo, el trazado geoespacial y el control de paradas.
-                                </p>
-                                <div class="grx-drv-unassigned-meta">
-                                    <span>
-                                        <i class="fa fa-bus me-1" aria-hidden="true"/>
-                                        <strong>Unidad:</strong>
-                                        <t t-if="this.primaryVehicle">
-                                            <t t-esc="this.primaryVehicle.name"/>
-                                            <t t-if="this.primaryVehicle.license_plate and !this.primaryVehicle.name.includes(this.primaryVehicle.license_plate)"> (<t t-esc="this.primaryVehicle.license_plate"/>)</t>
-                                        </t>
-                                        <t t-else="">Sin vehículo vinculado</t>
-                                    </span>
-                                    <span t-if="this.primaryVehicle">
-                                        <i class="fa fa-signal me-1" aria-hidden="true"/>
-                                        <strong>GPS:</strong> <t t-esc="this.gpsStatusInfo.label"/>
-                                    </span>
-                                    <span>
-                                        <i class="fa fa-check-circle me-1" aria-hidden="true"/>
-                                        <strong>Completados:</strong> <span class="grx-num"><t t-esc="state.stats.completed_trips"/></span>
-                                    </span>
-                                </div>
-                                <p t-if="!this.hasAnyTrips" class="grx-drv-hint-note">
-                                    <i class="fa fa-info-circle me-1" aria-hidden="true"/>
-                                    El reporte de incidencias se habilita automáticamente al contar con un recorrido asignado.
-                                </p>
-                            </div>
-                        </div>
-                        <div class="grx-drv-unassigned-actions">
-                            <button type="button" class="grx-btn grx-btn--primary" t-on-click="() => this.openMyTrips()">
-                                <i class="fa fa-road" aria-hidden="true"/>
-                                <span>Mis recorridos</span>
-                            </button>
-                            <button type="button" class="grx-btn" t-on-click="() => this.openLiveMap()">
-                                <i class="fa fa-map-marker" aria-hidden="true"/>
-                                <span>Mi mapa</span>
-                            </button>
-                        </div>
+                            <h2 id="grx-driver-trip-heading" t-esc="trip.route_name"/>
+                            <t t-if="hero.mode === 'next'">
+                                <p class="grx-driver-fact">Sale <t t-esc="trip.date_label.includes('/') ? 'el ' + trip.date_label : trip.date_label.toLowerCase()"/> a las <t t-esc="trip.planned_start_local"/> · <span t-esc="this.countdown"/></p>
+                                <p><i class="fa fa-bus" aria-hidden="true"/> <t t-esc="trip.vehicle_name"/><t t-if="trip.vehicle_plate and !trip.vehicle_name.includes(trip.vehicle_plate)"> · <t t-esc="trip.vehicle_plate"/></t></p>
+                                <p class="grx-driver-hint">El recorrido se inicia solo al pasar por el origen.</p>
+                                <button type="button" class="grx-btn grx-btn--primary grx-driver-main-action"
+                                        t-att-disabled="!trip.can_start or state.isTransitioning" t-on-click="() => this.transitionTrip(trip.id, 'start')">
+                                    <i class="fa fa-play" aria-hidden="true"/> Iniciar recorrido
+                                </button>
+                            </t>
+                            <t t-else="">
+                                <t t-set="percent" t-value="hero.progress.route_percent"/>
+                                <p class="grx-driver-fact"><t t-esc="hero.progress.stops_reached"/> de <t t-esc="hero.progress.stops_total"/> paradas · <t t-esc="percent == null ? 'N/A' : percent + ' %'"/></p>
+                                <progress t-if="percent != null" class="grx-driver-progress" max="100" t-att-value="percent" aria-label="Progreso del recorrido"/>
+                                <p t-if="hero.next_stop">Siguiente parada: <strong t-esc="hero.next_stop.name"/><t t-if="hero.next_stop.planned_local"> · <t t-esc="hero.next_stop.planned_local"/></t></p>
+                                <p class="grx-driver-hint">Se finaliza solo al llegar al destino.</p>
+                                <button type="button" class="grx-btn grx-btn--primary grx-driver-main-action"
+                                        t-att-disabled="state.isTransitioning" t-on-click="() => this.transitionTrip(trip.id, 'complete')">
+                                    <i class="fa fa-flag-checkered" aria-hidden="true"/> Finalizar recorrido
+                                </button>
+                            </t>
+                        </t>
+                    </section>
+
+                    <t t-set="pending" t-value="hero.pending_justifications"/>
+                    <section t-if="pending.count" class="grx-surface-panel grx-driver-summary grx-driver-pending" aria-labelledby="grx-driver-pending-heading">
+                        <h2 id="grx-driver-pending-heading">
+                            <t t-if="pending.count === 1">Tienes 1 incidencia por justificar</t>
+                            <t t-else="">Tienes <t t-esc="pending.count"/> incidencias por justificar</t>
+                        </h2>
+                        <button t-foreach="pending.items" t-as="incident" t-key="incident.id" type="button"
+                                class="grx-driver-row" t-on-click="() => this.openQuickJustification(incident)">
+                            <span><strong t-esc="incident.type_label"/><small><t t-esc="incident.code"/> · <t t-esc="incident.trip_code"/> · <t t-esc="incident.time"/></small></span>
+                            <i class="fa fa-chevron-right" aria-hidden="true"/>
+                        </button>
+                    </section>
+
+                    <section class="grx-surface-panel grx-driver-summary" aria-labelledby="grx-driver-today-heading">
+                        <h2 id="grx-driver-today-heading">Hoy</h2>
+                        <p t-if="!hero.today.length">No hay recorridos para hoy.</p>
+                        <button t-foreach="hero.today" t-as="item" t-key="item.id" type="button"
+                                class="grx-driver-row" t-on-click="() => this.openTripDetail(item.id)">
+                            <span><strong t-esc="item.route_name"/><small><t t-esc="item.code"/> · <t t-esc="item.state_label"/> · <t t-esc="item.source_label"/></small></span>
+                            <strong class="grx-num" t-esc="item.planned_start_local"/>
+                        </button>
                     </section>
                 </t>
 
-                <!-- CASE B: ACTIVE / ASSIGNED TRIP — PREMIUM LIGHT PROTAGONIST SURFACE + INTEGRATED RAIL -->
-                <t t-elif="state.featuredTrip">
-                    <section class="grx-drv-hero-surface grx-drv-hero-surface--light" aria-label="Recorrido activo">
-                        <div class="grx-drv-stage grx-drv-stage--light">
-                            <div class="grx-drv-stage-top">
-                                <div class="grx-drv-stage-identity">
-                                    <div class="grx-drv-stage-kicker grx-drv-stage-kicker--light">
-                                        <span t-attf-class="grx-pill #{this.getStateBadgeClass(state.featuredTrip.state)}">
-                                            <t t-esc="state.featuredTrip.state_label"/>
-                                        </span>
-                                        <span class="grx-mono grx-code-tag"><t t-esc="state.featuredTrip.name"/></span>
-                                        <span t-if="this.primaryVehicle" class="grx-stage-vehicle--light">
-                                            <i class="fa fa-bus" aria-hidden="true"/>
-                                            <t t-esc="this.primaryVehicle.name"/>
-                                            <t t-if="this.primaryVehicle.license_plate and !this.primaryVehicle.name.includes(this.primaryVehicle.license_plate)"> (<t t-esc="this.primaryVehicle.license_plate"/>)</t>
-                                        </span>
-                                    </div>
-                                    <h2 class="grx-drv-stage-title grx-drv-stage-title--light">
-                                        <t t-esc="state.featuredTrip.route_name"/>
-                                    </h2>
-                                    <div class="grx-drv-stage-corridor grx-drv-stage-corridor--light">
-                                        <strong><t t-esc="state.featuredTrip.origin_name"/></strong>
-                                        <i class="fa fa-long-arrow-right" aria-hidden="true"/>
-                                        <strong><t t-esc="state.featuredTrip.destination_name"/></strong>
-                                        <span class="grx-eyebrow-sep">·</span>
-                                        <span class="grx-num">Programado: <t t-esc="state.featuredTrip.scheduled_start_local"/></span>
-                                        <t t-if="state.featuredTrip.actual_start_local">
-                                            <span class="grx-eyebrow-sep">·</span>
-                                            <span class="grx-num">Inicio real: <t t-esc="state.featuredTrip.actual_start_local"/></span>
-                                        </t>
-                                        <span class="grx-eyebrow-sep">·</span>
-                                        <span class="grx-num"><t t-esc="state.featuredTrip.position_count"/> pts GPS</span>
-                                    </div>
+                <button type="button" class="grx-btn grx-driver-more" aria-controls="grx-driver-details"
+                        t-att-aria-expanded="state.detailsOpen ? 'true' : 'false'"
+                        t-on-click="toggleDetails">
+                    <t t-esc="state.detailsOpen ? 'Ver menos' : 'Ver más'"/>
+                    <i t-att-class="state.detailsOpen ? 'fa fa-chevron-up' : 'fa fa-chevron-down'" aria-hidden="true"/>
+                </button>
+                <div id="grx-driver-details" class="grx-driver-details" t-att-hidden="!state.detailsOpen">
+                    <t t-if="state.detailsOpen">
+                        <div class="grx-driver-secondary">
+                            <button type="button" class="grx-btn" t-on-click="openMyTrips">Mis recorridos</button>
+                            <button type="button" class="grx-btn" t-on-click="openLiveMap">Mapa</button>
+                            <button type="button" class="grx-btn" t-on-click="openProfile">Perfil</button>
+                        </div>
+                        <div class="grx-driver-secondary">
+                            <span t-if="this.primaryVehicle or state.featuredTrip" class="grx-status-chip">
+                                <span t-attf-class="grx-dot #{this.gpsStatusInfo.dot}"/>
+                                <span><t t-esc="this.gpsStatusInfo.label"/></span>
+                            </span>
+                            <span class="grx-status-chip grx-num">
+                                <i class="fa fa-clock-o" aria-hidden="true"/>
+                                <span><t t-esc="state.localTimeLabel || 'ECT'"/></span>
+                            </span>
+                            <button type="button"
+                                    class="grx-btn grx-btn--icon"
+                                    t-on-click="() => this.loadDriverHome(true)"
+                                    t-att-disabled="state.isLoading"
+                                    title="Actualizar jornada"
+                                    aria-label="Actualizar jornada">
+                                <i t-attf-class="fa fa-refresh #{state.isLoading ? 'fa-spin' : ''}" aria-hidden="true"/>
+                            </button>
+                            <button type="button"
+                                    class="grx-btn"
+                                    t-att-disabled="!this.hasAnyTrips"
+                                    t-att-title="this.hasAnyTrips ? 'Reportar novedad en tu recorrido' : 'Necesitas al menos un recorrido asignado para reportar una incidencia'"
+                                    t-on-click="() => this.openNewIncident(state.featuredTrip ? state.featuredTrip.id : false)">
+                                <i class="fa fa-exclamation-triangle" aria-hidden="true"/>
+                                <span>Reportar incidencia</span>
+                            </button>
+                        </div>
+                        <t t-if="state.featuredTrip">
+                            <button type="button" class="grx-btn" t-on-click="() => this.openTripDetail(state.featuredTrip.id)">Ver detalle del recorrido</button>
+                            <!-- Shared Operational Telemetry Rail -->
+                            <div class="grx-drv-telemetry-rail" role="region" aria-label="Indicadores operacionales del recorrido">
+                                <div class="grx-rail-cell grx-rail-cell--priority">
+                                    <span class="grx-rail-label">Próxima parada</span>
+                                    <strong class="grx-rail-val grx-rail-val--wrap">
+                                        <t t-esc="state.featuredTrip.next_stop_name"/>
+                                    </strong>
+                                    <span class="grx-rail-sub">
+                                        <t t-if="state.featuredTrip.remaining_stops">Quedan <t t-esc="state.featuredTrip.remaining_stops"/> paradas</t>
+                                        <t t-else="">Todas las paradas verificadas</t>
+                                    </span>
                                 </div>
-
-                                <div class="grx-drv-stage-ctas">
-                                    <button t-if="state.featuredTrip.can_start"
-                                            type="button"
-                                            class="grx-btn grx-btn--primary"
-                                            t-att-disabled="state.isTransitioning"
-                                            t-on-click="() => this.transitionTrip(state.featuredTrip.id, 'start')">
-                                        <i class="fa fa-play" aria-hidden="true"/>
-                                        <span>Iniciar recorrido</span>
-                                    </button>
-                                    <button t-if="state.featuredTrip.can_complete"
-                                            type="button"
-                                            class="grx-btn grx-btn--success"
-                                            t-att-disabled="state.isTransitioning"
-                                            t-on-click="() => this.transitionTrip(state.featuredTrip.id, 'complete')">
-                                        <i class="fa fa-flag-checkered" aria-hidden="true"/>
-                                        <span>Finalizar recorrido</span>
-                                    </button>
-                                    <button type="button" class="grx-btn" t-on-click="() => this.openTripDetail(state.featuredTrip.id)">
-                                        <span>Ver detalle</span>
-                                    </button>
+                                <div class="grx-rail-cell">
+                                    <span class="grx-rail-label">Velocidad</span>
+                                    <strong class="grx-rail-val grx-num"><t t-esc="this.currentSpeedDisplay"/></strong>
+                                    <span class="grx-rail-sub">Último reporte GPS</span>
+                                </div>
+                                <div class="grx-rail-cell">
+                                    <span class="grx-rail-label">Distancia</span>
+                                    <strong class="grx-rail-val grx-num"><t t-esc="state.featuredTrip.distance_display"/></strong>
+                                    <span class="grx-rail-sub">Registrada</span>
+                                </div>
+                                <div class="grx-rail-cell">
+                                    <span class="grx-rail-label">Tiempo</span>
+                                    <strong class="grx-rail-val grx-num"><t t-esc="state.featuredTrip.elapsed_display || 'Sin iniciar'"/></strong>
+                                    <span class="grx-rail-sub">Hora Ecuador (ECT)</span>
+                                </div>
+                                <div class="grx-rail-cell">
+                                    <span class="grx-rail-label">Puntualidad</span>
+                                    <strong class="grx-rail-val"><t t-esc="state.featuredTrip.punctuality_label"/></strong>
+                                    <span class="grx-rail-sub">Evaluación</span>
+                                </div>
+                                <div class="grx-rail-cell">
+                                    <span class="grx-rail-label">Señal GPS</span>
+                                    <strong class="grx-rail-val"><t t-esc="this.gpsStatusInfo.label"/></strong>
+                                    <span class="grx-rail-sub"><t t-esc="this.gpsStatusInfo.lastFix"/></span>
                                 </div>
                             </div>
+                            <section class="grx-drv-map-split" aria-label="Mapa de ruta y línea de tiempo de paradas">
+                                <div class="grx-surface-panel grx-drv-map-panel">
+                                    <div class="grx-panel-head">
+                                        <div>
+                                            <h2 class="grx-panel-title">Trazado y puntos de control</h2>
+                                            <div class="grx-map-inline-legend" aria-label="Leyenda del mapa">
+                                                <span><i class="grx-leg-line is-planned"/> Ruta planificada</span>
+                                                <span><i class="grx-leg-line is-recorded"/> Trayectoria GPS</span>
+                                                <span><i class="grx-dot is-green"/> Verificada</span>
+                                                <span><i class="grx-dot is-blue"/> Siguiente</span>
+                                                <span><i class="grx-dot is-muted"/> Pendiente</span>
+                                            </div>
+                                        </div>
+                                        <div class="grx-card-controls">
+                                            <button type="button" class="grx-btn grx-btn--sm grx-btn--icon" t-on-click="() => this.recenterMap()" title="Centrar mapa" aria-label="Centrar mapa">
+                                                <i class="fa fa-crosshairs" aria-hidden="true"/>
+                                            </button>
+                                            <button type="button" class="grx-btn grx-btn--sm" t-on-click="() => this.openLiveMap()">
+                                                <span>Abrir Mi mapa</span>
+                                                <i class="fa fa-external-link" aria-hidden="true"/>
+                                            </button>
+                                        </div>
+                                    </div>
 
-                            <!-- Compact Linear Checkpoint Progress (No dark wave or empty ornamental line) -->
-                            <div t-if="state.featuredTrip.total_stops" class="grx-drv-progress-linear">
-                                <div class="grx-drv-progress-linear-head">
-                                    <span>Progreso de paradas</span>
-                                    <strong class="grx-num">
-                                        <t t-esc="state.featuredTrip.visited_stops"/> de <t t-esc="state.featuredTrip.total_stops"/> verificadas (<t t-esc="state.featuredTrip.progress_pct"/>%)
-                                    </strong>
+                                    <div class="grx-map-wrap grx-map-wrap--drv-stage">
+                                        <div t-ref="driverMapCanvas" class="grx-map-canvas"/>
+                                        <div t-if="!this.hasMapPoints and !state.isLoading" class="grx-map-empty-overlay">
+                                            <strong>Sin coordenadas disponibles</strong>
+                                            <div>El trazado aparecerá en cuanto se reciban datos de ruta o señal GPS.</div>
+                                        </div>
+                                    </div>
                                 </div>
-                                <div class="grx-drv-progress-bar">
-                                    <div class="grx-drv-progress-fill" t-attf-style="width: #{state.featuredTrip.progress_pct}%;"/>
+
+                                <aside class="grx-surface-panel grx-drv-stops-panel" aria-label="Secuencia de paradas">
+                                    <div class="grx-panel-head">
+                                        <div>
+                                            <h2 class="grx-panel-title">Paradas de la ruta</h2>
+                                            <p class="grx-panel-sub">Selecciona una parada para enfocarla en el mapa</p>
+                                        </div>
+                                        <span class="grx-num grx-code-tag">
+                                            <t t-esc="state.featuredTrip.visited_stops"/>/<t t-esc="state.featuredTrip.total_stops"/>
+                                        </span>
+                                    </div>
+                                    <div t-if="state.featuredTrip.stops.length" class="grx-stop-timeline">
+                                        <t t-foreach="state.featuredTrip.stops" t-as="st" t-key="st.id">
+                                            <button type="button"
+                                                    t-attf-class="grx-stop-row #{st.visited ? 'is-done' : (st.order === state.featuredTrip.next_stop_order ? 'is-next' : '')} #{state.selectedStopId === st.id ? 'is-selected' : ''}"
+                                                    t-on-click="() => this.focusStop(st)">
+                                                <span class="grx-stop-rail" aria-hidden="true">
+                                                    <span class="grx-stop-bullet grx-num"><t t-esc="st.order"/></span>
+                                                </span>
+                                                <span class="grx-stop-copy">
+                                                    <strong class="grx-stop-name"><t t-esc="st.name"/></strong>
+                                                    <span class="grx-stop-meta">
+                                                        <t t-if="st.visited">Verificada · <span class="grx-num"><t t-esc="st.arrival_local || 'Registrada'"/></span></t>
+                                                        <t t-else="">Pendiente <t t-if="st.scheduled_local">· Previsto <span class="grx-num"><t t-esc="st.scheduled_local"/></span></t></t>
+                                                    </span>
+                                                </span>
+                                                <span t-if="st.visited" class="grx-pill is-green">OK</span>
+                                                <span t-elif="st.order === state.featuredTrip.next_stop_order" class="grx-pill is-blue">Siguiente</span>
+                                                <span t-else="" class="grx-pill is-muted">Pendiente</span>
+                                            </button>
+                                        </t>
+                                    </div>
+                                    <div t-else="" class="grx-empty">
+                                        <i class="fa fa-map-signs" aria-hidden="true"/>
+                                        <strong>Sin paradas configuradas</strong>
+                                        <p>Esta versión de ruta no tiene puntos de control registrados.</p>
+                                    </div>
+                                </aside>
+                            </section>
+                        </t>
+                        <section class="grx-two-col">
+                            <div class="grx-surface-panel">
+                                <div class="grx-panel-head">
+                                    <div>
+                                        <h2 class="grx-panel-title">Historial de recorridos</h2>
+                                        <p class="grx-panel-sub">Consulta tus jornadas recientes cuando estés detenido</p>
+                                    </div>
+                                    <div class="grx-card-controls">
+                                        <div class="grx-segmented" role="group" aria-label="Filtrar recorridos">
+                                            <button type="button" t-att-class="state.tripFilter === 'all' ? 'is-active' : ''" t-on-click="() => this.setTripFilter('all')">Todos</button>
+                                            <button type="button" t-att-class="state.tripFilter === 'active' ? 'is-active' : ''" t-on-click="() => this.setTripFilter('active')">Activos</button>
+                                            <button type="button" t-att-class="state.tripFilter === 'completed' ? 'is-active' : ''" t-on-click="() => this.setTripFilter('completed')">Finalizados</button>
+                                        </div>
+                                        <button type="button" class="grx-btn grx-btn--sm" t-on-click="() => this.openMyTrips()">Ver todos</button>
+                                    </div>
                                 </div>
-                                <div class="grx-drv-stop-pills">
-                                    <t t-foreach="state.featuredTrip.stops" t-as="st" t-key="st.id">
-                                        <button type="button"
-                                                t-attf-class="grx-drv-pill-node #{st.visited ? 'is-done' : (st.order === state.featuredTrip.next_stop_order ? 'is-next' : '')}"
-                                                t-att-title="st.order + '. ' + st.name"
-                                                t-on-click="() => this.focusStop(st)">
-                                            <span class="grx-drv-pill-num grx-num"><t t-esc="st.order"/></span>
-                                            <span><t t-esc="st.name"/></span>
+                                <div t-if="!this.filteredTrips.length" class="grx-empty">
+                                    <i class="fa fa-road" aria-hidden="true"/>
+                                    <strong>Sin recorridos registrados</strong>
+                                    <p>Aquí verás tu historial de recorridos asignados y finalizados.</p>
+                                </div>
+                                <div t-else="" class="grx-ledger-list" t-ref="driverTripsList">
+                                    <t t-foreach="this.filteredTrips.slice(0, 6)" t-as="trip" t-key="trip.id">
+                                        <button type="button" class="grx-ledger-row" t-on-click="() => this.openTripDetail(trip.id)">
+                                            <span class="grx-item-text">
+                                                <span class="grx-item-title"><t t-esc="trip.route_name"/></span>
+                                                <span class="grx-item-sub">
+                                                    <span class="grx-mono"><t t-esc="trip.name"/></span> · <span class="grx-num"><t t-esc="trip.scheduled_start_local"/></span> · <t t-esc="trip.position_count"/> pts GPS
+                                                </span>
+                                            </span>
+                                            <span t-attf-class="grx-pill #{this.getStateBadgeClass(trip.state)}"><t t-esc="trip.state_label"/></span>
                                         </button>
                                     </t>
                                 </div>
                             </div>
-                        </div>
 
-                        <!-- Shared Operational Telemetry Rail -->
-                        <div class="grx-drv-telemetry-rail" role="region" aria-label="Indicadores operacionales del recorrido">
-                            <div class="grx-rail-cell grx-rail-cell--priority">
-                                <span class="grx-rail-label">Próxima parada</span>
-                                <strong class="grx-rail-val grx-rail-val--wrap">
-                                    <t t-esc="state.featuredTrip.next_stop_name"/>
-                                </strong>
-                                <span class="grx-rail-sub">
-                                    <t t-if="state.featuredTrip.remaining_stops">Quedan <t t-esc="state.featuredTrip.remaining_stops"/> paradas</t>
-                                    <t t-else="">Todas las paradas verificadas</t>
-                                </span>
-                            </div>
-                            <div class="grx-rail-cell">
-                                <span class="grx-rail-label">Velocidad</span>
-                                <strong class="grx-rail-val grx-num"><t t-esc="this.currentSpeedDisplay"/></strong>
-                                <span class="grx-rail-sub">Último reporte GPS</span>
-                            </div>
-                            <div class="grx-rail-cell">
-                                <span class="grx-rail-label">Distancia</span>
-                                <strong class="grx-rail-val grx-num"><t t-esc="state.featuredTrip.distance_display"/></strong>
-                                <span class="grx-rail-sub">Registrada</span>
-                            </div>
-                            <div class="grx-rail-cell">
-                                <span class="grx-rail-label">Tiempo</span>
-                                <strong class="grx-rail-val grx-num"><t t-esc="state.featuredTrip.elapsed_display || 'Sin iniciar'"/></strong>
-                                <span class="grx-rail-sub">Hora Ecuador (ECT)</span>
-                            </div>
-                            <div class="grx-rail-cell">
-                                <span class="grx-rail-label">Puntualidad</span>
-                                <strong class="grx-rail-val"><t t-esc="state.featuredTrip.punctuality_label"/></strong>
-                                <span class="grx-rail-sub">Evaluación</span>
-                            </div>
-                            <div class="grx-rail-cell">
-                                <span class="grx-rail-label">Señal GPS</span>
-                                <strong class="grx-rail-val"><t t-esc="this.gpsStatusInfo.label"/></strong>
-                                <span class="grx-rail-sub"><t t-esc="this.gpsStatusInfo.lastFix"/></span>
-                            </div>
-                        </div>
-                    </section>
-
-                    <!-- ASYMMETRIC MAP + INTEGRATED STOP TIMELINE -->
-                    <section class="grx-drv-map-split" aria-label="Mapa de ruta y línea de tiempo de paradas">
-                        <div class="grx-surface-panel grx-drv-map-panel">
-                            <div class="grx-panel-head">
-                                <div>
-                                    <h2 class="grx-panel-title">Trazado y puntos de control</h2>
-                                    <div class="grx-map-inline-legend" aria-label="Leyenda del mapa">
-                                        <span><i class="grx-leg-line is-planned"/> Ruta planificada</span>
-                                        <span><i class="grx-leg-line is-recorded"/> Trayectoria GPS</span>
-                                        <span><i class="grx-dot is-green"/> Verificada</span>
-                                        <span><i class="grx-dot is-blue"/> Siguiente</span>
-                                        <span><i class="grx-dot is-muted"/> Pendiente</span>
+                            <div class="grx-surface-panel">
+                                <div class="grx-panel-head">
+                                    <div>
+                                        <h2 class="grx-panel-title">Incidencias reportadas</h2>
+                                        <p class="grx-panel-sub">Novedades registradas y su estado de revisión</p>
+                                    </div>
+                                    <div class="grx-card-controls">
+                                        <button type="button" class="grx-btn grx-btn--sm" t-on-click="() => this.openAllIncidents()">Ver todas</button>
+                                        <button t-if="this.hasAnyTrips"
+                                                type="button"
+                                                class="grx-btn grx-btn--sm grx-btn--primary"
+                                                t-on-click="() => this.openNewIncident(state.featuredTrip ? state.featuredTrip.id : false)">+ Nueva</button>
                                     </div>
                                 </div>
-                                <div class="grx-card-controls">
-                                    <button type="button" class="grx-btn grx-btn--sm grx-btn--icon" t-on-click="() => this.recenterMap()" title="Centrar mapa" aria-label="Centrar mapa">
-                                        <i class="fa fa-crosshairs" aria-hidden="true"/>
-                                    </button>
-                                    <button type="button" class="grx-btn grx-btn--sm" t-on-click="() => this.openLiveMap()">
-                                        <span>Abrir Mi mapa</span>
-                                        <i class="fa fa-external-link" aria-hidden="true"/>
-                                    </button>
+                                <div t-if="!state.incidents.length" class="grx-empty">
+                                    <i class="fa fa-check-circle" aria-hidden="true"/>
+                                    <strong>Sin incidencias reportadas</strong>
+                                    <p>Si ocurre tráfico, bloqueo vial o novedad mecánica, repórtala desde aquí cuando estés detenido.</p>
                                 </div>
-                            </div>
-
-                            <div class="grx-map-wrap grx-map-wrap--drv-stage">
-                                <div t-ref="driverMapCanvas" class="grx-map-canvas"/>
-                                <div t-if="!this.hasMapPoints and !state.isLoading" class="grx-map-empty-overlay">
-                                    <strong>Sin coordenadas disponibles</strong>
-                                    <div>El trazado aparecerá en cuanto se reciban datos de ruta o señal GPS.</div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <aside class="grx-surface-panel grx-drv-stops-panel" aria-label="Secuencia de paradas">
-                            <div class="grx-panel-head">
-                                <div>
-                                    <h2 class="grx-panel-title">Paradas de la ruta</h2>
-                                    <p class="grx-panel-sub">Selecciona una parada para enfocarla en el mapa</p>
-                                </div>
-                                <span class="grx-num grx-code-tag">
-                                    <t t-esc="state.featuredTrip.visited_stops"/>/<t t-esc="state.featuredTrip.total_stops"/>
-                                </span>
-                            </div>
-                            <div t-if="state.featuredTrip.stops.length" class="grx-stop-timeline">
-                                <t t-foreach="state.featuredTrip.stops" t-as="st" t-key="st.id">
-                                    <button type="button"
-                                            t-attf-class="grx-stop-row #{st.visited ? 'is-done' : (st.order === state.featuredTrip.next_stop_order ? 'is-next' : '')} #{state.selectedStopId === st.id ? 'is-selected' : ''}"
-                                            t-on-click="() => this.focusStop(st)">
-                                        <span class="grx-stop-rail" aria-hidden="true">
-                                            <span class="grx-stop-bullet grx-num"><t t-esc="st.order"/></span>
-                                        </span>
-                                        <span class="grx-stop-copy">
-                                            <strong class="grx-stop-name"><t t-esc="st.name"/></strong>
-                                            <span class="grx-stop-meta">
-                                                <t t-if="st.visited">Verificada · <span class="grx-num"><t t-esc="st.arrival_local || 'Registrada'"/></span></t>
-                                                <t t-else="">Pendiente <t t-if="st.scheduled_local">· Previsto <span class="grx-num"><t t-esc="st.scheduled_local"/></span></t></t>
+                                <div t-else="" class="grx-ledger-list">
+                                    <t t-foreach="state.incidents.slice(0, 6)" t-as="inc" t-key="inc.id">
+                                        <button type="button" class="grx-ledger-row" t-on-click="() => this.openIncidentDetail(inc.id)">
+                                            <span class="grx-item-text">
+                                                <span class="grx-item-title"><t t-esc="inc.incident_type_label"/></span>
+                                                <span class="grx-item-sub">
+                                                    <span class="grx-mono"><t t-esc="inc.name"/></span> · <span class="grx-mono"><t t-esc="inc.trip_name"/></span> · <t t-esc="inc.timestamp_local"/>
+                                                </span>
                                             </span>
-                                        </span>
-                                        <span t-if="st.visited" class="grx-pill is-green">OK</span>
-                                        <span t-elif="st.order === state.featuredTrip.next_stop_order" class="grx-pill is-blue">Siguiente</span>
-                                        <span t-else="" class="grx-pill is-muted">Pendiente</span>
-                                    </button>
-                                </t>
-                            </div>
-                            <div t-else="" class="grx-empty">
-                                <i class="fa fa-map-signs" aria-hidden="true"/>
-                                <strong>Sin paradas configuradas</strong>
-                                <p>Esta versión de ruta no tiene puntos de control registrados.</p>
-                            </div>
-                        </aside>
-                    </section>
-                </t>
-
-                <!-- LOADING SKELETON -->
-                <t t-else="">
-                    <section class="grx-surface-panel">
-                        <div class="grx-card-body grx-skeleton-stack">
-                            <div class="grx-skeleton-line"/>
-                            <div class="grx-skeleton-line is-short"/>
-                            <div class="grx-skeleton-line"/>
-                        </div>
-                    </section>
-                </t>
-
-                <!-- NEXT SCHEDULED TRIP STRIP -->
-                <section t-if="this.nextScheduledTrip" class="grx-next-trip-strip" aria-label="Próximo recorrido programado">
-                    <div class="grx-next-trip-lead">
-                        <span class="grx-pill is-blue">Próximo programado</span>
-                        <strong><t t-esc="this.nextScheduledTrip.route_name"/></strong>
-                        <span class="grx-mono grx-item-sub"><t t-esc="this.nextScheduledTrip.name"/></span>
-                        <span class="grx-item-sub">· Salida <strong class="grx-num"><t t-esc="this.nextScheduledTrip.scheduled_start_local"/></strong></span>
-                    </div>
-                    <button type="button" class="grx-btn grx-btn--sm" t-on-click="() => this.openTripDetail(this.nextScheduledTrip.id)">
-                        Ver recorrido
-                    </button>
-                </section>
-
-                <!-- BOTTOM COMPACT DIVIDED LEDGERS -->
-                <section class="grx-two-col">
-                    <div class="grx-surface-panel">
-                        <div class="grx-panel-head">
-                            <div>
-                                <h2 class="grx-panel-title">Historial de recorridos</h2>
-                                <p class="grx-panel-sub">Consulta tus jornadas recientes cuando estés detenido</p>
-                            </div>
-                            <div class="grx-card-controls">
-                                <div class="grx-segmented" role="group" aria-label="Filtrar recorridos">
-                                    <button type="button" t-att-class="state.tripFilter === 'all' ? 'is-active' : ''" t-on-click="() => this.setTripFilter('all')">Todos</button>
-                                    <button type="button" t-att-class="state.tripFilter === 'active' ? 'is-active' : ''" t-on-click="() => this.setTripFilter('active')">Activos</button>
-                                    <button type="button" t-att-class="state.tripFilter === 'completed' ? 'is-active' : ''" t-on-click="() => this.setTripFilter('completed')">Finalizados</button>
+                                            <span t-attf-class="grx-pill #{this.getSeverityBadgeClass(inc.severity)}"><t t-esc="inc.severity_label"/></span>
+                                        </button>
+                                    </t>
                                 </div>
-                                <button type="button" class="grx-btn grx-btn--sm" t-on-click="() => this.openMyTrips()">Ver todos</button>
                             </div>
-                        </div>
-                        <div t-if="!this.filteredTrips.length" class="grx-empty">
-                            <i class="fa fa-road" aria-hidden="true"/>
-                            <strong>Sin recorridos registrados</strong>
-                            <p>Aquí verás tu historial de recorridos asignados y finalizados.</p>
-                        </div>
-                        <div t-else="" class="grx-ledger-list" t-ref="driverTripsList">
-                            <t t-foreach="this.filteredTrips.slice(0, 6)" t-as="trip" t-key="trip.id">
-                                <div class="grx-ledger-row" role="button" tabindex="0" t-on-click="() => this.openTripDetail(trip.id)">
-                                    <div class="grx-item-text">
-                                        <div class="grx-item-title"><t t-esc="trip.route_name"/></div>
-                                        <div class="grx-item-sub">
-                                            <span class="grx-mono"><t t-esc="trip.name"/></span> · <span class="grx-num"><t t-esc="trip.scheduled_start_local"/></span> · <t t-esc="trip.position_count"/> pts GPS
-                                        </div>
-                                    </div>
-                                    <span t-attf-class="grx-pill #{this.getStateBadgeClass(trip.state)}"><t t-esc="trip.state_label"/></span>
-                                </div>
-                            </t>
-                        </div>
-                    </div>
-
-                    <div class="grx-surface-panel">
-                        <div class="grx-panel-head">
-                            <div>
-                                <h2 class="grx-panel-title">Incidencias reportadas</h2>
-                                <p class="grx-panel-sub">Novedades registradas y su estado de revisión</p>
-                            </div>
-                            <div class="grx-card-controls">
-                                <button type="button" class="grx-btn grx-btn--sm" t-on-click="() => this.openAllIncidents()">Ver todas</button>
-                                <button t-if="this.hasAnyTrips"
-                                        type="button"
-                                        class="grx-btn grx-btn--sm grx-btn--primary"
-                                        t-on-click="() => this.openNewIncident(state.featuredTrip ? state.featuredTrip.id : false)">+ Nueva</button>
-                            </div>
-                        </div>
-                        <div t-if="!state.incidents.length" class="grx-empty">
-                            <i class="fa fa-check-circle" aria-hidden="true"/>
-                            <strong>Sin incidencias reportadas</strong>
-                            <p>Si ocurre tráfico, bloqueo vial o novedad mecánica, repórtala desde aquí cuando estés detenido.</p>
-                        </div>
-                        <div t-else="" class="grx-ledger-list">
-                            <t t-foreach="state.incidents.slice(0, 6)" t-as="inc" t-key="inc.id">
-                                <div class="grx-ledger-row" role="button" tabindex="0" t-on-click="() => this.openIncidentDetail(inc.id)">
-                                    <div class="grx-item-text">
-                                        <div class="grx-item-title"><t t-esc="inc.incident_type_label"/></div>
-                                        <div class="grx-item-sub">
-                                            <span class="grx-mono"><t t-esc="inc.name"/></span> · <span class="grx-mono"><t t-esc="inc.trip_name"/></span> · <t t-esc="inc.timestamp_local"/>
-                                        </div>
-                                    </div>
-                                    <span t-attf-class="grx-pill #{this.getSeverityBadgeClass(inc.severity)}"><t t-esc="inc.severity_label"/></span>
-                                </div>
-                            </t>
-                        </div>
-                    </div>
-                </section>
+                        </section>
+                    </t>
+                </div>
             </div>
 
             <!-- MOBILE BOTTOM NAVIGATION BAR -->
@@ -424,5 +336,29 @@
                 </button>
             </nav>
         </div>
+    </t>
+    <t t-name="uta_transport_monitor.QuickJustificationDialog" owl="1">
+        <Dialog title="'Justificar incidencia'" size="'sm'" contentClass="'grx-driver-dialog'">
+            <div class="grx-quick-justification">
+                <p><strong t-esc="props.incident.type_label"/> · <t t-esc="props.incident.code"/></p>
+                <div class="grx-driver-reasons" role="group" aria-label="Motivo principal">
+                    <button t-foreach="props.categories" t-as="reason" t-key="reason[0]"
+                            type="button" class="grx-btn"
+                            t-att-class="state.category === reason[0] ? 'grx-btn--primary' : ''"
+                            t-att-aria-pressed="state.category === reason[0] ? 'true' : 'false'"
+                            t-att-disabled="state.saving" t-on-click="() => this.selectCategory(reason[0])" t-esc="reason[1]"/>
+                </div>
+                <label class="form-label d-block mt-3">
+                    <t t-esc="state.category === 'other' ? 'Describe lo ocurrido (obligatorio)' : 'Detalle (opcional)'"/>
+                    <textarea class="form-control mt-1" rows="3" t-model="state.notes"
+                              t-att-required="state.category === 'other'" t-att-disabled="state.saving"/>
+                </label>
+                <p t-if="state.error" class="text-danger mb-0" role="alert" t-esc="state.error"/>
+            </div>
+            <t t-set-slot="footer">
+                <button type="button" class="grx-btn grx-btn--primary grx-driver-submit"
+                        t-att-disabled="!this.canSubmit" t-on-click="submit">Enviar justificación</button>
+            </t>
+        </Dialog>
     </t>
 </templates>

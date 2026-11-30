@@ -15,6 +15,7 @@ MODEL_INCIDENT = "transport.incident"
 MODEL_USERS = "res.users"
 GROUP_MANAGER = "uta_transport_monitor.group_transport_manager"
 GROUP_ANALYST = "uta_transport_monitor.group_transport_analyst"
+GROUP_DRIVER = "uta_transport_monitor.group_transport_driver"
 
 
 class TransportIncident(models.Model):
@@ -196,6 +197,7 @@ class TransportIncident(models.Model):
     def create(self, vals_list):
         """Assign incident sequence only on persisted creation (avoids wasting codes on cancel)."""
         for vals in vals_list:
+            self._check_driver_review_state(vals.get("state", self.env.context.get("default_state")))
             if not vals.get("trip_id"):
                 raise UserError(
                     "Debe seleccionar un recorrido asociado para registrar una incidencia."
@@ -225,6 +227,20 @@ class TransportIncident(models.Model):
                 )
         return records
 
+    def write(self, vals):
+        self._check_driver_review_state(vals.get("state"))
+        return super().write(vals)
+
+    def _check_driver_review_state(self, state):
+        user = self.env.user
+        if (
+            state in ("justified", "rejected")
+            and not self.env.su
+            and user.has_group(GROUP_DRIVER)
+            and not (user.has_group(GROUP_MANAGER) or user.has_group(GROUP_ANALYST))
+        ):
+            raise AccessError("Solo el equipo de revisión puede resolver justificaciones.")
+
     def action_open_justify_wizard(self):
         """Open quick modal wizard to submit justification."""
         self.ensure_one()
@@ -250,6 +266,25 @@ class TransportIncident(models.Model):
             "justification_submitted_by": self.env.user.id,
             "justification_submitted_at": fields.Datetime.now(),
             "state": "pending",
+        })
+        return True
+
+    def submit_quick_justification(self, category, notes):
+        """Submit a pending incident for review under the assigned driver's identity."""
+        self.ensure_one()
+        self.check_access_rights("write")
+        self.check_access_rule("write")
+        user = self.env.user
+        if self.driver_user_id != user and self.trip_id.driver_id != user.partner_id:
+            raise AccessError("Solo puedes justificar incidencias de tus propios recorridos.")
+        if self.state != "pending" or self.justification_submitted_at:
+            raise UserError("Esta incidencia ya no está pendiente de justificación.")
+
+        wizard = self.env["transport.incident.justify.wizard"]
+        self.write({
+            "justification_notes": wizard._format_justification(category, notes),
+            "justification_submitted_by": user.id,
+            "justification_submitted_at": fields.Datetime.now(),
         })
         return True
 

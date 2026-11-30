@@ -46,6 +46,17 @@ class TransportIncidentJustifyWizard(models.TransientModel):
         help="Detalle los hechos ocurridos para revisión del gestor de transporte.",
     )
 
+    def _format_justification(self, category, notes):
+        labels = dict(self._fields["justification_category"]._description_selection(self.env))
+        if not isinstance(category, str) or category not in labels:
+            raise UserError("Selecciona un motivo válido.")
+        if notes is not None and notes is not False and not isinstance(notes, str):
+            raise UserError("Ingresa una explicación válida.")
+        notes = (notes or "").strip()
+        if category == "other" and not notes:
+            raise UserError("Describe lo ocurrido al elegir otra eventualidad.")
+        return f"[{labels[category]}] {notes}".rstrip()
+
     def action_confirm_justification(self):
         """Save notes and submit justification on the incident record."""
         self.ensure_one()
@@ -55,13 +66,10 @@ class TransportIncidentJustifyWizard(models.TransientModel):
                 "No se puede justificar una incidencia que ya ha sido resuelta (Aprobada o Rechazada)."
             )
 
-        cat_label = dict(
-            self._fields["justification_category"].selection
-        ).get(self.justification_category, "")
-        full_text = f"[{cat_label}] {self.justification_notes.strip()}"
-
         incident.write({
-            "justification_notes": full_text,
+            "justification_notes": self._format_justification(
+                self.justification_category, self.justification_notes
+            ),
             "justification_submitted_by": self.env.user.id,
             "justification_submitted_at": fields.Datetime.now(),
             "state": "pending",

@@ -1009,6 +1009,16 @@ class TransportTrip(models.Model):
             trip.write(vals)
         return True
 
+    def _can_start_manually(self):
+        self.ensure_one()
+        return self.state == "scheduled" and (
+            self.source_type != "real"
+            or not self.sudo().search_count([
+                ("vehicle_id", "=", self.vehicle_id.id),
+                ("state", "=", "in_progress"),
+            ])
+        )
+
     def action_complete(self):
         """Transition from in_progress to completed."""
         self.check_access_rights("write")
@@ -1252,7 +1262,8 @@ class TransportTrip(models.Model):
         driver only receives their own trips, assigned vehicles, and incidents.
         """
         tz_ec = zoneinfo.ZoneInfo("America/Guayaquil")
-        now_ec = fields.Datetime.now().replace(tzinfo=timezone.utc).astimezone(
+        now_utc = fields.Datetime.now()
+        now_ec = now_utc.replace(tzinfo=timezone.utc).astimezone(
             tz_ec
         )
         user = self.env.user
@@ -1267,19 +1278,24 @@ class TransportTrip(models.Model):
             )
 
         # Own trips (record-rule filtered for drivers)
+        driver_domain = [
+            "|",
+            ("driver_user_id", "=", user.id),
+            ("driver_id", "=", user.partner_id.id),
+        ]
         own_domain = []
         if user.has_group("uta_transport_monitor.group_transport_driver") and not (
             user.has_group("uta_transport_monitor.group_transport_manager")
             or user.has_group("uta_transport_monitor.group_transport_analyst")
         ):
-            own_domain = [
-                "|",
-                ("driver_user_id", "=", user.id),
-                ("driver_id", "=", user.partner_id.id),
-            ]
+            own_domain = driver_domain
 
         all_trips = self.search(own_domain, order="scheduled_start_utc desc, id desc")
         state_labels = dict(self._fields["state"].selection)
+        own_trips = all_trips if own_domain else self.search(
+            driver_domain, order="scheduled_start_utc desc, id desc"
+        )
+        hero, today = self._get_driver_home_summary(own_trips, now_utc, now_ec)
         trips_payload = []
         for trip in all_trips[:8]:
             trips_payload.append({
@@ -1337,6 +1353,28 @@ class TransportTrip(models.Model):
         inc_type_labels = dict(inc_model._fields["incident_type"].selection)
         inc_sev_labels = dict(inc_model._fields["severity"].selection)
         inc_state_labels = dict(inc_model._fields["state"].selection)
+        pending = inc_model.search([
+            "|",
+            ("trip_id.driver_user_id", "=", user.id),
+            ("trip_id.driver_id", "=", user.partner_id.id),
+            ("source", "=", "automatic"),
+            ("state", "=", "pending"),
+            ("justification_submitted_at", "=", False),
+        ])
+        hero["today"] = today
+        hero["pending_justifications"] = {
+            "count": len(pending),
+            "items": [
+                {
+                    "id": incident.id,
+                    "code": incident.name,
+                    "type_label": inc_type_labels[incident.incident_type],
+                    "trip_code": incident.trip_id.name,
+                    "time": _fmt_ec(incident.timestamp_utc),
+                }
+                for incident in pending
+            ],
+        }
         incidents_payload = []
         for inc in all_incidents[:6]:
             incidents_payload.append({
@@ -1370,7 +1408,8 @@ class TransportTrip(models.Model):
 
         # Featured trip (active in_progress or next scheduled) with real telemetry & map data
         featured = (
-            all_trips.filtered(lambda t: t.state == "in_progress")[:1]
+            self.browse(hero["trip"]["id"] if hero["trip"] else [])
+            or all_trips.filtered(lambda t: t.state == "in_progress")[:1]
             or all_trips.filtered(lambda t: t.state == "scheduled")[:1]
             or all_trips[:1]
         )
@@ -1536,10 +1575,13 @@ class TransportTrip(models.Model):
                 "punctuality_label": punctuality_label,
                 "punctuality_tone": punctuality_tone,
                 "reference_polyline": ref_polyline,
-                "can_start": trip.state in ("draft", "scheduled"),
+                "can_start": (
+                    hero["trip"]["can_start"] if hero["trip"] else trip._can_start_manually()
+                ),
                 "can_complete": trip.state == "in_progress",
             }
 
+        wizard = self.env["transport.incident.justify.wizard"]
         return {
             "driver_name": user.name,
             "driver_email": user.email or user.login,
@@ -1564,7 +1606,77 @@ class TransportTrip(models.Model):
             "vehicles": vehicles_payload,
             "trips": trips_payload,
             "incidents": incidents_payload,
+            "hero": hero,
+            "justification_categories": wizard._fields[
+                "justification_category"
+            ]._description_selection(self.env),
         }
+
+    def _get_driver_home_summary(self, trips, now_utc, now_local):
+        def local_time(utc_time):
+            return utc_time.replace(tzinfo=timezone.utc).astimezone(now_local.tzinfo)
+
+        def trip_row(trip):
+            return {
+                "id": trip.id,
+                "code": trip.name,
+                "route_name": trip.route_id.name,
+                "planned_start_local": local_time(trip.scheduled_start_utc).strftime("%H:%M"),
+                "state_label": state_labels[trip.state],
+                "source_label": source_labels[trip.source_type],
+            }
+
+        state_labels = dict(self._fields["state"].selection)
+        source_labels = {"real": "Real", "simulated": "Simulado"}
+        today_date = now_local.date()
+        midnight = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+        first_utc = midnight.astimezone(timezone.utc).replace(tzinfo=None)
+        tomorrow_utc = first_utc + timedelta(days=1)
+        upcoming = trips.filtered(lambda trip: trip.scheduled_start_utc >= first_utc)
+        today = [
+            trip_row(trip) for trip in reversed(upcoming)
+            if trip.scheduled_start_utc < tomorrow_utc
+        ]
+        trip = trips.filtered(lambda trip: trip.state == "in_progress")[:1]
+        mode = "in_progress"
+        if not trip:
+            trip = upcoming.filtered(lambda trip: trip.state == "scheduled")[-1:]
+            mode = "next"
+        if not trip:
+            return {"mode": "none", "trip": False}, today
+
+        start = local_time(trip.scheduled_start_utc)
+        day_offset = (start.date() - today_date).days
+        summary = {
+            **trip_row(trip),
+            "route_code": trip.route_id.code,
+            "vehicle_name": trip.vehicle_id.name,
+            "vehicle_plate": trip.vehicle_id.license_plate or "",
+            "source_type": trip.source_type,
+            "planned_end_local": (
+                local_time(trip.scheduled_end_utc).strftime("%H:%M")
+                if trip.scheduled_end_utc else ""
+            ),
+            "date_label": {0: "Hoy", 1: "Mañana"}.get(day_offset, start.strftime("%d/%m/%Y")),
+            "starts_in_s": int((trip.scheduled_start_utc - now_utc).total_seconds()),
+            "can_start": trip._can_start_manually(),
+        }
+        hero = {"mode": mode, "trip": summary}
+        if mode == "in_progress":
+            timeline = trip.get_live_timeline()
+            next_stop = next((
+                event for event in timeline["events"]
+                if event["kind"] == "stop" and event["status"] == "pending"
+            ), None)
+            hero.update({
+                "progress": timeline["progress"],
+                "off_route": timeline["progress"]["off_route"],
+                "next_stop": {
+                    "name": next_stop["title"],
+                    "planned_local": (next_stop.get("planned_local") or "")[:5],
+                } if next_stop else False,
+            })
+        return hero, today
 
     @api.model
     def action_driver_transition_trip(self, trip_id, target_action):
@@ -1584,6 +1696,8 @@ class TransportTrip(models.Model):
             raise UserError("No tienes permisos para cambiar el estado de este recorrido.")
         result = {"ok": True}
         if target_action == "start":
+            if not trip._can_start_manually():
+                raise UserError("El recorrido no está disponible para inicio manual.")
             trip.sudo().action_start()
         elif target_action == "complete":
             action = trip.sudo().action_complete()
