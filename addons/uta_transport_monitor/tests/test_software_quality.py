@@ -93,27 +93,23 @@ class TestSoftwareQuality(TransactionCase):
         self.assertGreater(dash_lat["sample_size"], 0)
 
     def test_04_mcs04_ground_truth_execution(self):
-        """Verify MCS-04 evaluates the independent labeled dataset fixture."""
+        """Verify MCS-04 exposes the simulated benchmark through the service."""
         res = self.quality_service.compute_mcs04_incident_detection()
         self.assertFalse(res["is_na"])
-        self.assertEqual(res["sample_size"], 18)  # 18 cases in fixture
-
-        # Check accuracy, precision, and recall are non-empty
-        self.assertGreaterEqual(res["value"], 80.0)
-        self.assertGreaterEqual(res["secondary"]["precision_pct"], 80.0)
-        self.assertGreaterEqual(res["secondary"]["recall_pct"], 80.0)
-
-        matrix = res["secondary"]["confusion_matrix"]
-        self.assertGreater(matrix["vp"], 0)
-        self.assertGreater(matrix["vn"], 0)
-
-        # Check breakdown by incident type
-        by_type = res["secondary"]["by_incident_type"]
-        self.assertIn("delay_start", by_type)
-        self.assertIn("delay_arrival", by_type)
-        self.assertIn("stop_omitted", by_type)
-        self.assertIn("route_deviation", by_type)
-        self.assertIn("gps_loss", by_type)
+        self.assertEqual(res["source_type"], "simulated")
+        self.assertEqual(res["unit"], "%")
+        self.assertTrue(res["formula"])
+        self.assertTrue(res["interpretation"])
+        self.assertEqual(res["display_value"], "93.71 %")
+        secondary = res["secondary"]
+        self.assertEqual(secondary["scenario_count"], 30)
+        self.assertEqual(res["sample_size"] + secondary["indeterminate_count"], 150)
+        self.assertEqual(secondary["confusion_matrix"], {"vp": 25, "vn": 109, "fp": 9, "fn": 0})
+        self.assertEqual(secondary["precision_pct"], 73.53)
+        self.assertEqual(secondary["recall_pct"], 100.0)
+        self.assertEqual(set(secondary["by_incident_type"]), {
+            "delay", "stop_omitted", "route_deviation", "gps_loss", "incomplete",
+        })
 
     def test_05_quality_benchmarks_security_and_non_mutation(self):
         """Driver cannot run benchmarks and benchmarks mutate 0 records."""

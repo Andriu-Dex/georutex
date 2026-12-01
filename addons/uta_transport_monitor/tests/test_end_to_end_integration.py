@@ -371,10 +371,11 @@ class TestEndToEndIntegration(TransactionCase):
             "dashboard_request_latencies", res["MCS-03"]["secondary"]
         )
 
-        # MCS-04: Ground truth detector benchmark (18 cases)
+        # MCS-04: 30 simulated scenarios compared across five categories.
         self.assertIn("MCS-04", res)
         self.assertFalse(res["MCS-04"]["is_na"])
-        self.assertEqual(res["MCS-04"]["sample_size"], 18)
+        self.assertEqual(res["MCS-04"]["secondary"]["scenario_count"], 30)
+        self.assertEqual(res["MCS-04"]["sample_size"], 143)
         self.assertGreaterEqual(res["MCS-04"]["value"], 80.0)
 
     def test_04_driver_role_restrictions_mis_recorridos(self):

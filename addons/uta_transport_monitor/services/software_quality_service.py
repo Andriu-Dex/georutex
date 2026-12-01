@@ -4,18 +4,16 @@ Orchestrates execution and benchmark data gathering for MCS-01 through MCS-04
 according to canonical definitions in docs/requirements.md Section 8.2.
 """
 
-import json
 import logging
-import os
 import time
 from datetime import timedelta
 
 from odoo import api, fields, models
+from ..domain.incident_benchmark import run_incident_benchmark
 from ..domain.metrics import (
     calculate_mcs01_gps_integrity,
     calculate_mcs02_sync_accuracy,
     calculate_mcs03_response_time,
-    calculate_mcs04_incident_detection,
 )
 
 _logger = logging.getLogger(__name__)
@@ -230,93 +228,5 @@ class TransportSoftwareQualityService(models.AbstractModel):
 
     @api.model
     def compute_mcs04_incident_detection(self):
-        """Evaluate labeled ground truth dataset against domain detectors."""
-        current_dir = os.path.dirname(os.path.abspath(__file__))
-        candidates = [
-            os.path.join(
-                os.path.dirname(current_dir),
-                "data",
-                "incident_ground_truth.json",
-            ),
-            "/workspace/tests/fixtures/incident_ground_truth.json",
-            os.path.abspath(
-                os.path.join(
-                    current_dir,
-                    "..",
-                    "..",
-                    "..",
-                    "tests",
-                    "fixtures",
-                    "incident_ground_truth.json",
-                )
-            ),
-        ]
-
-        fixture_path = None
-        for path in candidates:
-            if os.path.exists(path):
-                fixture_path = path
-                break
-
-        if not fixture_path:
-            _logger.warning("Fixture not found in candidates: %s", candidates)
-            return calculate_mcs04_incident_detection([])
-
-        try:
-            with open(fixture_path, "r", encoding="utf-8") as f:
-                cases = json.load(f)
-        except Exception as e:
-            _logger.error("Error loading fixture %s: %s", fixture_path, e)
-            return calculate_mcs04_incident_detection([])
-
-        evaluated_cases = []
-        for c in cases:
-            t = c.get("incident_type")
-            scen = c.get("scenario_data", {})
-            detected = False
-
-            if t == "delay_start":
-                sched_off = scen.get("scheduled_start_offset_s", 0)
-                act_off = scen.get("actual_start_offset_s", 0)
-                tol = scen.get("lateness_tolerance_s", 300)
-                delay = act_off - sched_off
-                detected = delay > tol
-
-            elif t == "delay_arrival":
-                sched_off = scen.get("scheduled_end_offset_s", 0)
-                act_off = scen.get("actual_end_offset_s", 0)
-                tol = scen.get("lateness_tolerance_s", 300)
-                delay = act_off - sched_off
-                detected = delay > tol
-
-            elif t == "stop_omitted":
-                dist = scen.get("closest_distance_m", 0.0)
-                rad = scen.get("stop_radius_m", 30.0)
-                has_gap = scen.get("has_gps_gap", False)
-                is_req = scen.get("required", True)
-                detected = is_req and (dist > rad) and not has_gap
-
-            elif t == "route_deviation":
-                corr = scen.get("corridor_m", 40.0)
-                max_d = scen.get("max_distance_m", 0.0)
-                pts = scen.get("point_count", 0)
-                dur = scen.get("duration_s", 0)
-                acc = scen.get("accuracy_m", 5.0)
-                # Section 7.5.2 rule: (max_d - acc) > corr with >= 2 points
-                detected = (
-                    ((max_d - acc) > corr) and (pts >= 2) and (dur >= 10)
-                )
-
-            elif t == "gps_loss":
-                dur = scen.get("gap_duration_s", 0)
-                thresh = scen.get("gap_threshold_s", 180)
-                detected = dur > thresh
-
-            evaluated_cases.append({
-                "case_id": c.get("case_id"),
-                "incident_type": t,
-                "expected_has_incident": c.get("expected_has_incident"),
-                "detected_has_incident": detected,
-            })
-
-        return calculate_mcs04_incident_detection(evaluated_cases)
+        """Evaluate the independent simulated benchmark with the domain engine."""
+        return run_incident_benchmark()

@@ -171,7 +171,13 @@ Act & MT-06 disponible en Odoo y Power BI con los mismos valores. \\
 \bottomrule
 \end{tabularx}
 
-\subsection*{6.3. Hallazgos estáticos}
+\subsection*{6.3. Defecto D-07: MCS-04 evaluaba una copia de las reglas}
+\textbf{Antes}: 100,00~\% (18/18) al aplicar una copia manual de las reglas a los casos etiquetados.
+\textbf{Después}: 93,71~\% (134/143) en Python 3.14.7 con el motor de dominio. Se generaron 30 recorridos simulados, cinco por escenario, con etiquetas y semillas fijas antes de evaluar. Las cinco categorías aportaron 150 comparaciones. Se excluyeron siete comparaciones de omisión con evidencia indeterminada.
+
+La matriz global fue VP=25, VN=109, FP=9, FN=0. La precisión fue 73,53~\% y la sensibilidad, 100,00~\%. Respecto a las etiquetas fijadas por escenario, cinco trazas de parada omitida también produjeron un desvío y cuatro trazas de desvío, una parada omitida. Las pruebas de regresión fijan la huella del banco y la matriz observada. La ejecución en Odoo y la revisión de «Análisis del servicio» quedan pendientes de validación.
+
+\subsection*{6.4. Hallazgos estáticos}
 \textbf{Plan}: análisis 1.0.0 como referencia. \textbf{Do}: correcciones de la sección 5. \textbf{Check}: análisis 1.1.1 con 0 incidencias abiertas y calificaciones A. \textbf{Act}: \code{scripts/run_coverage.sh} queda en el repositorio para repetir la medición en cada entrega.
 
 \newpage
