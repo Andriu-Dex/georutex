@@ -596,3 +596,39 @@ def test_travelled_distance_uses_valid_points_inside_actual_window():
     window = calculate_travelled_distance(pts, t0 + timedelta(seconds=30), t0 + timedelta(seconds=120))
     assert 330 < window < 336
     assert calculate_travelled_distance(pts[:1]) is None
+
+def _nearby_checkpoint_visits(samples):
+    start = datetime(2026, 11, 2, 13, 0)
+    stops = [
+        {"id": 1, "sequence": 20, "latitude": -1.2600, "longitude": -78.62},
+        {"id": 2, "sequence": 30, "latitude": -1.2602, "longitude": -78.62},
+    ]
+    positions = [
+        {
+            "latitude": latitude,
+            "longitude": -78.62,
+            "fix_time": start + timedelta(seconds=seconds),
+            "accuracy": accuracy,
+        }
+        for seconds, latitude, accuracy in samples
+    ]
+    return evaluate_stop_visits(stops, positions)
+
+
+def test_overlapping_checkpoints_do_not_share_fix_or_stationary_samples():
+    visits = _nearby_checkpoint_visits([(0, -1.2600, 3), (15, -1.2600, 3)])
+    assert [visit["status"] for visit in visits] == ["on_time", "indeterminate"]
+    assert visits[1]["first_arrival_utc"] is None
+
+
+def test_overlapping_checkpoints_accept_distinct_fixes_in_route_order():
+    visits = _nearby_checkpoint_visits([(0, -1.2600, 3), (15, -1.2602, 3)])
+    assert [visit["status"] for visit in visits] == ["on_time", "on_time"]
+    assert visits[0]["first_arrival_utc"] < visits[1]["first_arrival_utc"]
+
+
+def test_overlapping_checkpoints_reject_reverse_order_and_ambiguous_accuracy():
+    reverse_order = _nearby_checkpoint_visits([(0, -1.2602, 3), (15, -1.2600, 3)])
+    assert [visit["status"] for visit in reverse_order] == ["on_time", "indeterminate"]
+    unclear = _nearby_checkpoint_visits([(0, -1.2601, 12)])
+    assert [visit["status"] for visit in unclear] == ["indeterminate", "indeterminate"]

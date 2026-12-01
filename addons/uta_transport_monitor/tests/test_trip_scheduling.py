@@ -1,5 +1,7 @@
 """Native Odoo 16 tests for trip scheduling and lifecycle."""
 
+from datetime import timedelta
+
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests.common import TransactionCase, tagged
 
@@ -228,3 +230,85 @@ class TestTripScheduling(TransactionCase):
             trip.action_cancel()
         with self.assertRaises(UserError):
             trip.action_set_to_draft()
+
+    def _make_round_trip(self, return_start="2026-11-02 10:00:00"):
+        route = self.route.copy({
+            "name": "Ruta de vuelta de prueba",
+            "code": "RUT-VUELTA-01",
+            "direction": "inbound",
+        })
+        version = self.version.copy({
+            "route_id": route.id,
+            "state": "draft",
+            "active_for_new_trips": False,
+            "stop_ids": [],
+        })
+        for sequence, stop in zip(self.version.stop_ids.sorted("sequence"),
+                                  self.version.stop_ids.sorted("sequence", reverse=True)):
+            stop.copy({
+                "route_version_id": version.id,
+                "sequence": sequence.sequence,
+                "stop_type": sequence.stop_type,
+                "planned_offset_seconds": sequence.planned_offset_seconds,
+            })
+        version.action_approve()
+        return self.trip_model.create({
+            "vehicle_id": self.vehicle_1.id,
+            "driver_id": self.driver_1.id,
+            "route_id": self.route.id,
+            "route_version_id": self.version.id,
+            "source_type": "simulated",
+            "trip_mode": "round_trip",
+            "scheduled_start_utc": "2026-11-02 08:00:00",
+            "return_route_id": route.id,
+            "return_route_version_id": version.id,
+            "return_start_utc": return_start,
+        })
+
+    def test_round_trip_creates_distinct_linked_legs(self):
+        trip = self._make_round_trip()
+        trip.action_schedule()
+        leg = trip.return_trip_ids
+        self.assertEqual(len(leg), 1)
+        self.assertEqual((trip.state, leg.state), ("scheduled", "scheduled"))
+        self.assertEqual(leg.outbound_trip_id, trip)
+        self.assertEqual(leg.vehicle_id, trip.vehicle_id)
+        self.assertEqual(leg.driver_id, trip.driver_id)
+        self.assertEqual(leg.source_type, "simulated")
+        self.assertEqual(leg.route_version_id, trip.return_route_version_id)
+        self.assertEqual(len(trip.stop_visit_ids), 4)
+        self.assertEqual(len(leg.stop_visit_ids), 4)
+        self.assertNotEqual(trip.parameter_snapshot_json, leg.parameter_snapshot_json)
+        self.assertEqual(trip.action_open_other_leg()["res_id"], leg.id)
+        self.assertEqual(leg.action_open_other_leg()["res_id"], trip.id)
+        with self.assertRaises(UserError):
+            trip.action_schedule()
+        self.assertEqual(trip.return_trip_ids, leg)
+
+    def test_round_trip_rejects_overlapping_return_atomically(self):
+        trip = self._make_round_trip("2026-11-02 08:10:00")
+        with self.assertRaises(ValidationError):
+            trip.action_schedule()
+        self.assertEqual(trip.state, "draft")
+        self.assertFalse(trip.return_trip_ids)
+        self.assertFalse(trip.stop_visit_ids)
+        self.assertFalse(trip.parameter_snapshot_json)
+
+    def test_return_waits_for_its_departure_at_the_shared_stop(self):
+        trip = self._make_round_trip()
+        trip.action_schedule()
+        leg = trip.return_trip_ids
+        origin = leg.stop_visit_ids.filtered(lambda visit: visit.stop_type == "origin")
+        sync = self.env["transport.gps.sync.service"]
+        for seconds, expected in ((-1, "scheduled"), (0, "in_progress")):
+            fix = leg.scheduled_start_utc + timedelta(seconds=seconds)
+            sync._ingest_positions(self.vehicle_1, 0, [{
+                "fixTime": fix.isoformat() + "Z",
+                "latitude": origin.latitude,
+                "longitude": origin.longitude,
+                "accuracy": 5.0,
+                "valid": True,
+                "protocol": "simulated",
+                "attributes": {"simulated": True},
+            }])
+            self.assertEqual(leg.state, expected)

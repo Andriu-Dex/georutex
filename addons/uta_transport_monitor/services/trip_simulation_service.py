@@ -126,15 +126,23 @@ class TransportTripSimulationService(models.AbstractModel):
             "simulation_batch": spec["batch"],
         })
         trip.action_schedule()
+        return self._simulate_scheduled_leg(trip, spec["scenario"], spec["seed"])
 
+    def _simulate_scheduled_leg(self, trip, scenario, seed):
+        """Feed and evaluate a scheduled simulated leg with synthetic GPS."""
+        trip.ensure_one()
+        if trip.state != "scheduled" or trip.source_type != "simulated":
+            raise UserError("Solo se puede simular un tramo programado con fuente Simulado.")
+        version = trip.route_version_id
+        vehicle = trip.vehicle_id
         polyline, stops = self._track_inputs(trip)
         track = build_track(
             polyline,
             stops,
             trip.scheduled_start_utc,
             trip.scheduled_duration_s or version.planned_duration_s,
-            spec["scenario"],
-            random.Random(spec["seed"]),
+            scenario,
+            random.Random(seed),
         )
         payloads = [
             {

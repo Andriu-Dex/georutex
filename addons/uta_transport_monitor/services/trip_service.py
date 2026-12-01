@@ -59,6 +59,8 @@ class TransportTripService(models.AbstractModel):
                 order="scheduled_start_utc, id",
             )
             for trip in candidates:
+                if trip.outbound_trip_id and fix_time < trip.scheduled_start_utc:
+                    continue
                 if (
                     position.source == "simulated" and position.protocol == "osmand"
                     and trip.source_type != "simulated"

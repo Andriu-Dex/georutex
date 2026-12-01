@@ -59,6 +59,35 @@ class TransportTrip(models.Model):
         domain="[('route_id', '=', route_id), ('state', '=', 'approved')]",
         help="Versión aprobada de la ruta cuyos parámetros se usarán para evaluar el recorrido.",
     )
+    trip_mode = fields.Selection(
+        [("one_way", "Solo ida"), ("round_trip", "Ida y vuelta")],
+        string="Modalidad",
+        default="one_way",
+        required=True,
+        copy=False,
+    )
+    return_route_id = fields.Many2one(
+        "transport.route", string="Ruta de vuelta", copy=False,
+    )
+    return_route_version_id = fields.Many2one(
+        "transport.route.version", string="Versión de vuelta", copy=False,
+        domain="[('route_id', '=', return_route_id), ('state', '=', 'approved')]",
+    )
+    return_start_utc = fields.Datetime(string="Salida de vuelta", copy=False)
+    outbound_trip_id = fields.Many2one(
+        "transport.trip", string="Tramo de ida", index=True, readonly=True,
+        copy=False, ondelete="restrict",
+    )
+    return_trip_ids = fields.One2many(
+        "transport.trip", "outbound_trip_id", string="Tramo de vuelta",
+        readonly=True, copy=False,
+    )
+
+    _sql_constraints = [
+        ("unique_return_leg", "unique(outbound_trip_id)",
+         "El recorrido de ida ya tiene un tramo de vuelta."),
+    ]
+
     source_type = fields.Selection(
         selection=[
             ("real", "Datos reales / GPS"),
@@ -410,6 +439,10 @@ class TransportTrip(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
+            if vals.get("outbound_trip_id") and not (
+                self.env.su or self.env.user.has_group(MANAGER_GROUP)
+            ):
+                raise AccessError("Solo el gestor puede vincular la ida y la vuelta.")
             v_id = vals.get("route_version_id")
             start = vals.get("scheduled_start_utc")
             end = vals.get("scheduled_end_utc")
@@ -460,6 +493,10 @@ class TransportTrip(models.Model):
         return records
 
     def write(self, vals):
+        if "outbound_trip_id" in vals and any(
+            trip.outbound_trip_id.id != vals["outbound_trip_id"] for trip in self
+        ):
+            raise ValidationError("El vínculo entre los tramos se establece al programar la ida.")
         prev_meta = {
             trip.id: (trip.state, trip.scheduled_start_utc, trip.vehicle_id.id, trip.driver_user_id.id)
             for trip in self
@@ -670,6 +707,10 @@ class TransportTrip(models.Model):
                     ("state", "=", "approved"),
                 ], limit=1)
                 self.route_version_id = approved
+
+    @api.onchange("return_route_id")
+    def _onchange_return_route_id(self):
+        self.return_route_version_id = self.return_route_id.current_version_id
 
     @api.onchange("route_version_id")
     def _onchange_route_version_id(self):
@@ -906,55 +947,149 @@ class TransportTrip(models.Model):
                     trip.write(vals)
 
     # State transition actions
-    def action_schedule(self):
-        """Transition from draft to scheduled and generate stop visits."""
-        for trip in self:
-            if trip.state != "draft":
-                raise UserError(
-                    f"Solo se pueden programar recorridos en Borrador "
-                    f"(actual: {trip.state})."
-                )
-            if trip.route_version_id.state != "approved":
-                raise UserError(
-                    "La versión de ruta asignada debe estar aprobada."
-                )
-
-            # Manual override validation and auditing (Section 4)
-            if trip.is_manual_duration_override:
-                is_manager = self.env.user.has_group(
-                    "uta_transport_monitor.group_transport_manager"
-                ) or self.env.is_admin()
-                if not is_manager:
-                    raise UserError(
-                        "Solo los usuarios con rol de Gestor de Transporte "
-                        "pueden autorizar ajustes excepcionales de horario."
-                    )
-                if not trip.manual_duration_override_reason:
-                    raise ValidationError(
-                        "Debe especificar una justificación obligatoria para "
-                        "el ajuste excepcional de horario."
-                    )
-                trip.manual_duration_override_user_id = self.env.user.id
-            else:
-                # Ensure scheduled_end_utc matches scheduled_start_utc + duration
-                if trip.scheduled_duration_s > 0 and trip.scheduled_start_utc:
-                    expected_end = trip.scheduled_start_utc + timedelta(
-                        seconds=trip.scheduled_duration_s
-                    )
-                    if trip.scheduled_end_utc != expected_end:
-                        trip.scheduled_end_utc = expected_end
-
+    @api.constrains(
+        "outbound_trip_id", "trip_mode", "vehicle_id", "driver_id", "driver_user_id",
+        "source_type", "route_id", "scheduled_start_utc", "scheduled_end_utc",
+    )
+    def _check_round_trip_pair(self):
+        returns = self.mapped("outbound_trip_id.return_trip_ids") | self.mapped("return_trip_ids")
+        for leg in returns:
+            outbound = leg.outbound_trip_id
             if (
-                not trip.scheduled_distance_m
-                and trip.route_version_id.estimated_distance_m
+                outbound == leg
+                or outbound.outbound_trip_id
+                or outbound.trip_mode != "round_trip"
+                or leg.trip_mode != "one_way"
+                or leg.vehicle_id != outbound.vehicle_id
+                or leg.driver_id != outbound.driver_id
+                or leg.driver_user_id != outbound.driver_user_id
+                or leg.source_type != outbound.source_type
+                or leg.route_id == outbound.route_id
             ):
-                trip.scheduled_distance_m = (
-                    trip.route_version_id.estimated_distance_m
+                raise ValidationError(
+                    "La ida y la vuelta requieren rutas distintas y la misma asignación y fuente de datos."
                 )
-            trip._freeze_parameter_snapshot()
-            trip._generate_scheduled_stop_visits()
-            trip.write({"state": "scheduled"})
+            if leg.scheduled_start_utc <= outbound.scheduled_end_utc:
+                raise ValidationError("La vuelta debe salir después de la llegada prevista de ida.")
+
+    def action_open_other_leg(self):
+        self.ensure_one()
+        self.check_access_rights("read")
+        self.check_access_rule("read")
+        other = self.outbound_trip_id or self.return_trip_ids
+        if not other:
+            return False
+        other.check_access_rule("read")
+        return {
+            "type": "ir.actions.act_window",
+            "name": "Tramo vinculado",
+            "res_model": "transport.trip",
+            "res_id": other.id,
+            "views": [(False, "form")],
+            "target": "current",
+        }
+
+    def action_schedule(self):
+        """Schedule trips and create a selected return in the same transaction."""
+        self.check_access_rights("write")
+        self.check_access_rule("write")
+        for trip in self.sorted("id"):
+            if trip.trip_mode != "round_trip":
+                trip._schedule_single_leg()
+                continue
+
+            with self.env.cr.savepoint():
+                self.env.cr.execute(
+                    "SELECT id FROM transport_trip WHERE id = %s FOR UPDATE", [trip.id]
+                )
+                trip.invalidate_recordset(["state", "return_trip_ids"])
+                trip._schedule_single_leg()
+                if not trip.return_trip_ids:
+                    trip._create_scheduled_return()
         return True
+
+    def _create_scheduled_return(self):
+        self.ensure_one()
+        if not self.env.su and not self.env.user.has_group(MANAGER_GROUP):
+            raise AccessError("Solo el gestor puede programar una ida y vuelta.")
+        version = self.return_route_version_id
+        if (
+            not self.return_route_id
+            or not version
+            or version.state != "approved"
+            or version.route_id != self.return_route_id
+            or version.route_id == self.route_id
+            or not version.planned_duration_s
+            or not self.return_start_utc
+        ):
+            raise ValidationError(
+                "Selecciona una ruta de vuelta distinta con versión aprobada, duración y hora de salida."
+            )
+        leg = self.create({
+            "vehicle_id": self.vehicle_id.id,
+            "driver_id": self.driver_id.id,
+            "driver_user_id": self.driver_user_id.id,
+            "source_type": self.source_type,
+            "simulation_batch": self.simulation_batch,
+            "route_id": self.return_route_id.id,
+            "route_version_id": version.id,
+            "scheduled_start_utc": self.return_start_utc,
+            "trip_mode": "one_way",
+            "state": "draft",
+            "outbound_trip_id": self.id,
+        })
+        leg._schedule_single_leg()
+
+    def _schedule_single_leg(self):
+        """Transition one leg to scheduled and generate its own stop visits."""
+        self.ensure_one()
+        trip = self
+        if trip.state != "draft":
+            raise UserError(
+                f"Solo se pueden programar recorridos en Borrador "
+                f"(actual: {trip.state})."
+            )
+        if trip.route_version_id.state != "approved":
+            raise UserError(
+                "La versión de ruta asignada debe estar aprobada."
+            )
+
+        # Manual override validation and auditing (Section 4)
+        if trip.is_manual_duration_override:
+            is_manager = self.env.user.has_group(
+                "uta_transport_monitor.group_transport_manager"
+            ) or self.env.is_admin()
+            if not is_manager:
+                raise UserError(
+                    "Solo los usuarios con rol de Gestor de Transporte "
+                    "pueden autorizar ajustes excepcionales de horario."
+                )
+            if not trip.manual_duration_override_reason:
+                raise ValidationError(
+                    "Debe especificar una justificación obligatoria para "
+                    "el ajuste excepcional de horario."
+                )
+            trip.manual_duration_override_user_id = self.env.user.id
+        else:
+            # Ensure scheduled_end_utc matches scheduled_start_utc + duration
+            if trip.scheduled_duration_s > 0 and trip.scheduled_start_utc:
+                expected_end = trip.scheduled_start_utc + timedelta(
+                    seconds=trip.scheduled_duration_s
+                )
+                if trip.scheduled_end_utc != expected_end:
+                    trip.scheduled_end_utc = expected_end
+
+        if (
+            not trip.scheduled_distance_m
+            and trip.route_version_id.estimated_distance_m
+        ):
+            trip.scheduled_distance_m = (
+                trip.route_version_id.estimated_distance_m
+            )
+        trip._freeze_parameter_snapshot()
+        trip._generate_scheduled_stop_visits()
+        trip.write({"state": "scheduled"})
+
 
     def action_start(self):
         """Transition from scheduled to in_progress."""

@@ -176,18 +176,44 @@ def evaluate_stop_visits(
         )
     ]
 
-    evaluated_stops: List[Dict[str, Any]] = []
+    valid_positions.sort(key=lambda position: position["fix_time"])
+    locations = [
+        (stop.get("latitude", 0.0), stop.get("longitude", 0.0),
+         stop.get("radius_m") or default_stop_radius_m)
+        for stop in stops
+    ]
+    overlapping = [[] for _ in stops]
+    for index, (lat, lon, radius) in enumerate(locations):
+        if not is_valid_coordinate(lat, lon):
+            continue
+        for other in range(index + 1, len(stops)):
+            # The origin/destination may intentionally share a terminal on a
+            # circular route. The trip timing engine handles those events.
+            if not any(stops[i].get("stop_type", "checkpoint") == "checkpoint"
+                       for i in (index, other)):
+                continue
+            other_lat, other_lon, other_radius = locations[other]
+            if is_valid_coordinate(other_lat, other_lon) and (
+                haversine_distance(lat, lon, other_lat, other_lon) <= radius + other_radius
+            ):
+                overlapping[index].append(other)
+                overlapping[other].append(index)
 
-    for stop in stops:
+    evaluated_stops = {}
+    arrivals = {}
+    for index in sorted(range(len(stops)), key=lambda i: stops[i].get("sequence", 0)):
+        stop = stops[index]
+        previous_arrival = max(
+            (arrivals[other] for other in overlapping[index] if other in arrivals),
+            default=None,
+        )
         s_id = stop.get("id")
         s_seq = stop.get("sequence", 0)
         s_name = stop.get("name", f"Parada {s_seq}")
         s_type = stop.get("stop_type", "checkpoint")
         s_required = stop.get("required", True)
         s_sched = stop.get("scheduled_at_utc")
-        radius = stop.get("radius_m") or default_stop_radius_m
-        lat = stop.get("latitude", 0.0)
-        lon = stop.get("longitude", 0.0)
+        lat, lon, radius = locations[index]
 
         item: Dict[str, Any] = {
             "stop_id": s_id,
@@ -206,17 +232,18 @@ def evaluate_stop_visits(
         if not is_valid_coordinate(lat, lon):
             item["status"] = "indeterminate"
             item["evidence_note"] = "Coordenadas de parada inválidas."
-            evaluated_stops.append(item)
+            evaluated_stops[index] = item
             continue
 
         if not valid_positions:
             item["status"] = "indeterminate"
             item["evidence_note"] = "Sin posiciones GPS válidas registradas."
-            evaluated_stops.append(item)
+            evaluated_stops[index] = item
             continue
 
         min_dist = float("inf")
         arrival_fix = None
+        ambiguous_visit = False
 
         for pos in valid_positions:
             dist = haversine_distance(
@@ -224,7 +251,26 @@ def evaluate_stop_visits(
             )
             if dist < min_dist:
                 min_dist = dist
-            if dist <= radius and arrival_fix is None:
+            if dist > radius or arrival_fix is not None:
+                continue
+            accuracy = pos.get("accuracy")
+            if previous_arrival is not None and pos["fix_time"] <= previous_arrival:
+                ambiguous_visit = True
+                continue
+
+            # Both measured distances can vary by the reported GPS accuracy.
+            # Credit a shared sample only if one stop remains clearly closer.
+            for other in overlapping[index]:
+                other_lat, other_lon, other_radius = locations[other]
+                other_distance = haversine_distance(
+                    pos["latitude"], pos["longitude"], other_lat, other_lon
+                )
+                if other_distance <= other_radius and (
+                    accuracy is None or other_distance - dist <= 2 * max(accuracy, 0)
+                ):
+                    ambiguous_visit = True
+                    break
+            else:
                 arrival_fix = pos
 
         item["min_distance_m"] = round(min_dist, 2)
@@ -232,6 +278,7 @@ def evaluate_stop_visits(
         if arrival_fix:
             arr_time = arrival_fix["fix_time"]
             item["first_arrival_utc"] = arr_time
+            arrivals[index] = arr_time
 
             if s_sched:
                 delay = int((arr_time - s_sched).total_seconds())
@@ -252,6 +299,12 @@ def evaluate_stop_visits(
                 item["evidence_note"] = (
                     "Visita confirmada sin hora programada."
                 )
+        elif ambiguous_visit:
+            item["status"] = "indeterminate"
+            item["evidence_note"] = (
+                "El GPS no permite distinguir esta visita de los controles cercanos "
+                "con el orden y la precisión disponibles."
+            )
         else:
             # Geofence was not entered: determine if missed or indeterminate
             if s_sched:
@@ -271,12 +324,9 @@ def evaluate_stop_visits(
 
                 # Check if there is an uninterrupted GPS gap across the window
                 has_major_gap = False
-                sorted_fixes = sorted(
-                    valid_positions, key=lambda p: p["fix_time"]
-                )
-                for i in range(len(sorted_fixes) - 1):
-                    f1 = sorted_fixes[i]["fix_time"]
-                    f2 = sorted_fixes[i + 1]["fix_time"]
+                for current, following in zip(valid_positions, valid_positions[1:]):
+                    f1 = current["fix_time"]
+                    f2 = following["fix_time"]
                     if (f2 - f1).total_seconds() > gap_threshold_s:
                         if f1 <= s_sched <= f2:
                             has_major_gap = True
@@ -300,9 +350,9 @@ def evaluate_stop_visits(
                     f"No se registró paso por el radio de parada ({radius}m)."
                 )
 
-        evaluated_stops.append(item)
+        evaluated_stops[index] = item
 
-    return evaluated_stops
+    return [evaluated_stops[index] for index in range(len(stops))]
 
 
 def detect_route_deviations(

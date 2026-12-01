@@ -249,6 +249,8 @@ Implementar un sistema de monitoreo y evaluación de rutas de transporte univers
 **Aceptación:** una unidad puede tener recorridos A y B el mismo día sin conflictos; no se admiten solapamientos incompatibles del mismo vehículo/dispositivo; cada instancia se identifica sin ambigüedad.  
 **Origen:** [OFICIAL], Actividad 4.
 
+**Programación de ida y vuelta [DISEÑO]:** durante la programación el gestor puede elegir una ruta aprobada para cada tramo y una salida de vuelta posterior a la llegada prevista de ida. Al confirmar se crean dos tramos vinculados con el mismo vehículo, conductor y fuente. Cada tramo conserva controles, telemetría, estados y evaluación propios. Para impedir arranques accidentales en la parada compartida, el inicio automático de la vuelta comienza a partir de su hora programada. Los indicadores siguen contando tramos ejecutados.
+
 #### RF-13 [P0] — Estados y ciclo de vida del recorrido
 
 **Función:** gestionar `borrador → programado → en_curso → finalizado` y alternativas `cancelado`, `incompleto`, `datos_insuficientes`, según la evidencia disponible.  
@@ -787,6 +789,8 @@ D_real       = Σ Haversine(punto_i, punto_i+1) de segmentos observados admisibl
 5. **Fin real:** después del inicio confirmado, usar la primera entrada confirmada al radio del destino, con su primer `fixTime` de entrada; no usar el último punto recibido como fin por defecto. Una declaración manual se conserva separada de las horas GPS.
 6. Una parada sin visita y con cobertura GPS suficiente antes/después, avance coherente o llegada confirmada al destino puede clasificarse `missed`; sin evidencia para decidir, `not_determinable`. Una llegada tardía cuenta como presencia pero no como puntualidad.
 7. Si faltan transiciones, registrar método, muestras y `confidence_status`; impedir que MT-02, MT-03, MT-06 y MT-07 construyan tiempos o distancias ficticios.
+
+**Controles próximos [DISEÑO]:** cuando se superponen radios en un tramo, una muestra compartida solo acredita el control claramente más cercano. La diferencia de distancias debe superar dos veces la precisión horizontal reportada. Sin precisión disponible no se desempata una muestra compartida. Entre controles vecinos se exige orden de secuencia y un instante posterior para acreditar el siguiente. Si solo hay muestras compartidas o incompatibles con ese orden, se conserva el estado indeterminado. La ida y la vuelta se evalúan con las posiciones de su tramo. La regla se aplica a evaluaciones nuevas o reevaluaciones explícitas y queda identificada por la versión del motor.
 
 **Caso ejemplificado en el documento oficial:** parada prevista a 08:15, observada a 08:23, tolerancia 5 min: retraso bruto 8 min, llegada tardía. Un control con GPS incierto no puede declararse automáticamente omitido.
 

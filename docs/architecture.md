@@ -88,6 +88,8 @@ No trasladar automáticamente a Python puro cualquier fórmula que necesite cont
 - El rol `georutex_bi` (`scripts/create_bi_user.sql`) solo tiene `SELECT` sobre `bi`, transacciones de solo lectura y ningún acceso a las tablas de Odoo; su contraseña está en `.env` (`BI_DB_PASSWORD`). PostgreSQL sigue ligado a `127.0.0.1`.
 - Conexión, modelo, medidas DAX y diseño del panel: `docs/powerbi/README.md`.
 
+La modalidad **Ida y vuelta** reutiliza `transport.trip` para los dos tramos. La salida de vuelta conserva un vínculo único con la ida, y el gestor selecciona ambas versiones durante la programación. Cada tramo pasa por el mismo flujo de validación y evaluación que un recorrido individual (RF-12).
+
 ## 5. Contrato de pruebas y ejecución
 
 La matriz de casos, umbrales, resultados esperados y requisitos de aceptación están en [`requirements.md`, sección 11](requirements.md#11-plan-de-pruebas-de-aceptación-y-verificación). Aquí se establecen únicamente ubicaciones y procedimientos técnicos.

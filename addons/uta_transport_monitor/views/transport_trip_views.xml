@@ -14,6 +14,8 @@
                 <field name="vehicle_id" string="Unidad"/>
                 <field name="driver_id" string="Conductor"/>
                 <field name="route_version_id" string="Versión" optional="hide"/>
+                <field name="trip_mode" optional="hide"/>
+                <field name="outbound_trip_id" options="{'no_open': True}" optional="hide"/>
                 <field name="source_type" string="Fuente" widget="badge" decoration-warning="source_type == 'simulated'" decoration-info="source_type == 'real'"/>
                 <field name="evaluation_status" string="Evaluación" widget="badge" decoration-success="evaluation_status == 'compliant'" decoration-danger="evaluation_status == 'non_compliant'" decoration-warning="evaluation_status == 'indeterminate'" decoration-info="evaluation_status == 'unevaluated'"/>
                 <field name="state" string="Estado" widget="badge" decoration-info="state == 'draft'" decoration-primary="state == 'scheduled'" decoration-warning="state == 'in_progress'" decoration-success="state == 'completed'" decoration-muted="state == 'cancelled'"/>
@@ -167,6 +169,9 @@
                         <strong>Siguiente paso:</strong> pulse «Evaluar recorrido» para calcular puntualidad, paradas, desvíos e incidencias.
                     </div>
                     <div class="oe_button_box o_georutex_trip_buttons" name="button_box">
+                        <button name="action_open_other_leg" type="object" class="oe_stat_button"
+                                icon="fa-undo" string="Ver tramo vinculado"
+                                attrs="{'invisible': [('outbound_trip_id', '=', False), ('return_trip_ids', '=', [])]}"/>
                         <button class="oe_stat_button" icon="fa-map-marker">
                             <field name="stop_visit_count" widget="statinfo" string="Paradas"/>
                         </button>
@@ -215,6 +220,20 @@
                             <field name="actual_duration_display" string="Duración real" readonly="1"/>
                             <field name="actual_distance_m"/>
                         </group>
+                    </group>
+                    <group string="Ida y vuelta">
+                        <field name="return_trip_ids" invisible="1"/>
+                        <field name="outbound_trip_id" readonly="1"
+                               attrs="{'invisible': [('outbound_trip_id', '=', False)]}"/>
+                        <field name="trip_mode"
+                               attrs="{'invisible': [('outbound_trip_id', '!=', False)], 'readonly': ['|', ('state', '!=', 'draft'), ('return_trip_ids', '!=', [])]}"/>
+                        <field name="return_route_id" options="{'no_create': True}"
+                               domain="[('id', '!=', route_id)]"
+                               attrs="{'invisible': [('trip_mode', '!=', 'round_trip')], 'readonly': ['|', ('state', '!=', 'draft'), ('return_trip_ids', '!=', [])]}"/>
+                        <field name="return_route_version_id" options="{'no_create': True}"
+                               attrs="{'invisible': [('trip_mode', '!=', 'round_trip')], 'readonly': ['|', ('state', '!=', 'draft'), ('return_trip_ids', '!=', [])]}"/>
+                        <field name="return_start_utc"
+                               attrs="{'invisible': [('trip_mode', '!=', 'round_trip')], 'readonly': ['|', ('state', '!=', 'draft'), ('return_trip_ids', '!=', [])]}"/>
                     </group>
                     <notebook>
                         <page string="Paradas" name="stops_page">
@@ -328,6 +347,8 @@
                 <filter string="Cancelados" name="filter_cancelled" domain="[('state', '=', 'cancelled')]"/>
                 <separator/>
                 <filter string="Datos reales" name="filter_real" domain="[('source_type', '=', 'real')]"/>
+                <filter string="Ida y vuelta" name="filter_round_trip"
+                        domain="['|', ('trip_mode', '=', 'round_trip'), ('outbound_trip_id', '!=', False)]"/>
                 <filter string="Simulados" name="filter_simulated" domain="[('source_type', '=', 'simulated')]"/>
                 <group expand="0" string="Agrupar por">
                     <filter string="Estado" name="group_state" context="{'group_by': 'state'}"/>

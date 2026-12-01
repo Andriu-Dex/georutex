@@ -126,8 +126,7 @@ class TransportTripEvaluationService(models.AbstractModel):
                     "min_distance_m": s_res.get("min_distance_m") or 0.0,
                     "notes": s_res.get("evidence_note") or "",
                 }
-                if s_res.get("first_arrival_utc"):
-                    sv_vals["first_arrival_utc"] = s_res["first_arrival_utc"]
+                sv_vals["first_arrival_utc"] = s_res.get("first_arrival_utc") or False
                 sv_rec.write(sv_vals)
 
         # 5.3 Detect route deviations (RF-24)
@@ -692,7 +691,7 @@ class TransportTripEvaluationService(models.AbstractModel):
         eval_vals = {
             "trip_id": trip.id,
             "evaluation_date": fields.Datetime.now(),
-            "rules_version": "v1.0.0-phase4",
+            "rules_version": "v1.1.0-stop-order",
             "parameter_snapshot_json": json.dumps(params, indent=2),
             "integrity_status": compliance["integrity_status"],
             "is_compliant_gross": compliance["is_compliant_gross"],
