@@ -56,7 +56,7 @@
   \end{itemize}
   \item \textbf{Asignatura:} Desarrollo Asistido por Software
   \item \textbf{Docente:} Ing. MSc. Santiago David Jara Moya
-  \item \textbf{Fecha de los análisis:} 2 y 28 de noviembre de 2026
+  \item \textbf{Fecha de los análisis:} 2 y 28 de noviembre y 1 de diciembre de 2026
 \end{itemize}
 
 \sepline
@@ -81,7 +81,7 @@ Servidor & SonarQube Community Build 26.10 en Docker (\code{compose.sonarqube.ya
 Escáner & \code{sonarsource/sonar-scanner-cli}, configuración en \code{sonar-project.properties} \\
 Alcance & Código propio: \code{addons/uta_transport_monitor/**/*.py} y \code{static/src/**/*.js} \\
 Exclusiones & Pruebas, \code{static/lib} (bibliotecas de terceros), datos demo, evidencias, documentación, infraestructura y scripts \\
-Cobertura & \code{scripts/run_coverage.sh}: 109 pruebas nativas de Odoo + 99 pruebas Pytest en el entorno de pruebas aislado (\code{odoo-test} + \code{postgres-test}) \\
+Cobertura & \code{scripts/run_coverage.sh}: 175 pruebas nativas de Odoo + 113 pruebas Pytest en el cierre (1.2.1), en el entorno de pruebas aislado (\code{odoo-test} + \code{postgres-test}) \\
 Quality Gate & «Sonar way»: 0 incidencias nuevas, cobertura de código nuevo $\ge$ 80~\%, duplicación nueva $\le$ 3~\%, \emph{hotspots} revisados al 100~\% \\
 \bottomrule
 \end{tabularx}
@@ -125,6 +125,36 @@ Cobertura de código nuevo & -- & 7,2~\% & 52,9~\% \\
 \caption{Historial: 1.0.0 (2 nov), 1.1.0 con Quality Gate fallido y 1.1.1 aprobado.}
 \end{figure}
 
+
+\subsection*{4.1. Análisis posteriores}
+
+\begin{tabularx}{\linewidth}{X r r}
+\toprule
+Versión & 1.2.0 & 1.2.1 \\
+\midrule
+Incidencias abiertas & 0 & 0 \\
+Quality Gate & Fallido & Aprobado \\
+Cobertura global (Python y JavaScript) & 59,8\% & 60,3\% \\
+Cobertura de Python (ninguna suite omitida) & 86\% & 87\% \\
+Cobertura nueva evaluada por el gate & 77,7\% & No evaluada \\
+\bottomrule
+\end{tabularx}
+
+El umbral del 80\% falló en 1.2.0. La referencia de código nuevo de 1.2.1 fue
+1.2.0 y el cambio incluyó únicamente pruebas. El gate aprobado de 1.2.1 no
+acredita una cobertura nueva de 80\%. Para el código incorporado desde 1.1.1,
+la aproximación documentada es del 81\%, una estimación ajena al gate.
+\IfFileExists{img/sonar-121-overview.png}{
+\begin{figure}[H]\centering
+\includegraphics[width=.93\linewidth]{img/sonar-121-overview.png}
+\caption{Resumen de SonarQube al cierre de 1.2.1.}
+\end{figure}}{}
+\IfFileExists{img/sonar-121-activity.png}{
+\begin{figure}[H]\centering
+\includegraphics[width=.93\linewidth]{img/sonar-121-activity.png}
+\caption{Historial de análisis de SonarQube.}
+\end{figure}}{}
+
 \newpage
 \section*{5. HALLAZGOS DE SONARQUBE (ANÁLISIS 1.1.0)}
 
@@ -145,9 +175,14 @@ Cobertura de código nuevo & -- & 7,2~\% & 52,9~\% \\
 
 Dos reglas concentran el 85,7~\% de los hallazgos. Los 6 avisos de \code{S2245} se \textbf{aceptaron} en SonarQube con comentario: el simulador necesita \code{random.Random} con semilla para que los recorridos simulados sean reproducibles; no genera secretos (los identificadores de dispositivo usan el módulo \code{secrets}). Los otros 15 se corrigieron en el código.
 
+\begin{figure}[H]\centering
+\includegraphics[width=.96\linewidth]{img/pareto.png}
+\caption{Pareto de los 21 hallazgos de 1.1.0 por regla. Barras: conteo. Línea: porcentaje acumulado.}
+\end{figure}
+
 \section*{6. MEJORA CONTINUA (PDCA)}
 
-Además de los hallazgos estáticos, la ejecución de los casos de prueba y la construcción del panel de Power BI revelaron dos defectos funcionales que SonarQube no podía detectar.
+Además de los hallazgos estáticos, la ejecución de los casos de prueba y la construcción del panel de Power BI revelaron defectos funcionales que el análisis estático no detectaba.
 
 \subsection*{6.1. Defecto D-01: cumplimiento declarado sin evidencia GPS}
 \begin{tabularx}{\linewidth}{>{\bfseries}p{2.6cm}X}
@@ -160,6 +195,10 @@ Act & CP-07 pasa; la regla queda en el motor de dominio y cubierta por pruebas. 
 \bottomrule
 \end{tabularx}
 
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{img/ishikawa-d01.png}
+\caption{Ishikawa de D-01: causas del cumplimiento declarado sin evidencia GPS.}
+\end{figure}
 \subsection*{6.2. Defecto D-02: MT-06 siempre N/A}
 \begin{tabularx}{\linewidth}{>{\bfseries}p{2.6cm}X}
 \toprule
@@ -177,12 +216,20 @@ Act & MT-06 disponible en Odoo y Power BI con los mismos valores. \\
 
 La matriz global fue VP=25, VN=109, FP=9, FN=0. La precisión fue 73,53~\% y la sensibilidad, 100,00~\%. Respecto a las etiquetas fijadas por escenario, cinco trazas de parada omitida también produjeron un desvío y cuatro trazas de desvío, una parada omitida. Las pruebas de regresión fijan la huella del banco y la matriz observada. La ejecución en Odoo y la revisión de «Análisis del servicio» quedan pendientes de validación.
 
-\subsection*{6.4. Hallazgos estáticos}
+\subsection*{6.4. Defectos de integración y control}
+\begin{description}
+\item[D-03.] Antes, una lectura única podía perder la ventana de geocerca (unos 7 s para el caso observado). Después, el sincronizador recupera la ventana desde la última posición persistida. La suite prueba inicio y cierre con puntos de entrada y destino.
+\item[D-04.] Antes, Traccar descartaba las tramas del simulador si el dispositivo no existía. Después, se registra antes del envío. La suite comprueba el registro y el origen simulado aun cuando se utilice OsmAnd.
+\item[D-05.] Antes, el conductor podía escribir campos de revisión y evidencia. Después, una lista de campos permitidos y el envío por métodos del servidor limitan la operación. Las pruebas rechazan suplantación, autoaprobación y reescritura posterior.
+\item[D-06.] Antes, Traccar devolvía 1 coincidencia entre 2 posiciones (50\%) al consultarlo sin rango. Después, se solicita una ventana de 30 días y se excluyen tramas simuladas: 49 de 50 (98\%). Cambió la representatividad de la muestra. La cifra no mide una mejora de la precisión del receptor.
+\end{description}
+
+\subsection*{6.5. Hallazgos estáticos}
 \textbf{Plan}: análisis 1.0.0 como referencia. \textbf{Do}: correcciones de la sección 5. \textbf{Check}: análisis 1.1.1 con 0 incidencias abiertas y calificaciones A. \textbf{Act}: \code{scripts/run_coverage.sh} queda en el repositorio para repetir la medición en cada entrega.
 
 \newpage
 \section*{7. EVALUACIÓN ISO/IEC 25010}
-Se usan las características del modelo de calidad del producto (ISO/IEC 25010:2011, nombres equivalentes en la revisión de 2023).
+Se usan las características del modelo de calidad del producto (ISO/IEC 25010:2023, \url{https://www.iso.org/standard/78176.html}).
 
 \begin{table}[H]\centering\small
 \begin{tabularx}{\linewidth}{>{\bfseries\raggedright}p{2.9cm} X >{\raggedright\arraybackslash}p{2.4cm}}
@@ -190,13 +237,14 @@ Se usan las características del modelo de calidad del producto (ISO/IEC 25010:2
 Característica & Evidencia y medición & Valoración \\
 \midrule
 Adecuación funcional & 10/10 casos de prueba ejecutados; 8 indicadores MT-01 a MT-08 verificados contra un cálculo SQL independiente sin diferencias; recorridos reales con desvíos y paradas omitidas detectados automáticamente. Defectos D-01 y D-02 corregidos. & Alta \\
-Eficiencia de desempeño & 20 evaluaciones en 0,657~s (32,8~ms por recorrido, 1.061 posiciones); panel combinado de 152 recorridos en 0,237~s (objetivo RNF-09: $\le$ 3~s). Medición única en un equipo; no es un p95. & Cumple el objetivo \\
+Eficiencia de desempeño & En tres cargas (100, 1.000 y 10.000 posiciones), 30 repeticiones con caché por combinación. Peor p95: 905 ms frente a 3 s. Con 10.000 posiciones: mapa 283 ms y evaluación 224 ms. & Cumple el objetivo \\
 Compatibilidad & Odoo 16 + Fleet extendidos por herencia, Traccar integrado solo por su API, Power BI conectado a vistas de solo lectura sin acceso a las tablas de Odoo. & Alta \\
 Fiabilidad & 0 bugs (calificación A); sincronización idempotente (0 posiciones duplicadas en el recorrido real tras más de cinco sincronizaciones); los datos insuficientes producen «indeterminado» y no un veredicto inventado. & Alta \\
 Seguridad & 0 vulnerabilidades y 0 \emph{hotspots} (calificación A); reglas por rol en el ORM (el conductor no aprueba sus justificaciones); rol de base de datos de solo lectura para BI; puertos internos ligados a \code{127.0.0.1}; secretos solo en \code{.env}. & Alta \\
-Mantenibilidad & Calificación A, deuda técnica 0~min, duplicación 0,7~\%; lógica de dominio pura y separada de Odoo; cobertura de Python 82~\%. JavaScript sin pruebas automatizadas. & Alta, con mejora pendiente en JS \\
-Usabilidad (capacidad de interacción) & Interfaz completa en español, vistas de conductor «Mis recorridos» y «Reportar incidencia» utilizables en móvil, separación visible Real/Simulado/Combinado. Evidencia cualitativa (capturas); no se midió con usuarios. & Adecuada, sin medición con usuarios \\
-Portabilidad (flexibilidad) & Despliegue con Docker Compose y tres alternativas documentadas (Tailscale Funnel, Cloudflare Tunnel, servidor con Caddy). & Alta \\
+Mantenibilidad & Calificación A, deuda técnica 0~min, duplicación 0,4~\%; lógica de dominio pura y separada de Odoo; cobertura de Python 87~\%. JavaScript sin pruebas automatizadas. & Alta, con mejora pendiente en JS \\
+Capacidad de interacción & Interfaz completa en español, vistas de conductor «Mis recorridos» y «Reportar incidencia» utilizables en móvil, separación visible Real/Simulado/Combinado. Evidencia cualitativa (capturas); no se midió con usuarios. & Adecuada, sin medición con usuarios \\
+Flexibilidad & Despliegue con Docker Compose y tres alternativas documentadas (Tailscale Funnel, Cloudflare Tunnel, servidor con Caddy). & Parcialmente comprobada \\
+Seguridad operacional & La falta de datos produce un estado indeterminado y preserva el historial. No se ejecutó una validación de seguridad operacional en campo. & Evidencia parcial \\
 \bottomrule
 \end{tabularx}
 \caption{Valoración por característica, apoyada en mediciones de este informe y del documento de casos de prueba.}
@@ -205,8 +253,8 @@ Portabilidad (flexibilidad) & Despliegue con Docker Compose y tres alternativas 
 \section*{8. LIMITACIONES}
 \begin{itemize}
   \item SonarQube usa la base H2 embebida, recomendada solo para evaluación.
-  \item La cobertura de código nuevo (52,9~\%) está por debajo del 80~\% del Quality Gate; el JavaScript no tiene pruebas automatizadas.
-  \item Las mediciones de rendimiento son de un solo equipo y una sola ejecución.
+  \item En 1.2.0 se midió 77,7~\% frente a 80~\%. El gate de 1.2.1 no evaluó esa condición. No hay cobertura automatizada de JavaScript.
+  \item Las mediciones de rendimiento corresponden a un equipo local y a una carga sintética reproducible.
   \item Solo dos recorridos son reales; los demás indicadores se apoyan en recorridos simulados identificados como tales.
 \end{itemize}
 

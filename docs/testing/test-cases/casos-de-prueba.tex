@@ -312,10 +312,52 @@ Estado & \pasa \\
 \end{caso}
 
 \newpage
+
+\newpage
+\subsection*{6.11. Regresiones ejecutadas al cierre}
+
+Las siguientes comprobaciones se ejecutaron el 1 de diciembre de 2026 contra
+\code{af9f87e} en Docker, usando un entorno aislado. Las pruebas de integración usan
+datos controlados y dobles de Traccar donde aplica. La columna de evidencia señala la
+suite o el informe reproducible.
+
+\begin{longtable}{p{.08\linewidth}p{.26\linewidth}p{.28\linewidth}p{.26\linewidth}}
+\toprule Caso & Entradas & Esperado y obtenido & Evidencia y estado \\
+\midrule\endhead
+R-01 & GPS válido dentro de origen y dentro de ventana; control negativo fuera de origen. &
+Inicia solo el caso válido; se observó el inicio y el otro permaneció programado. &
+\code{test_trip_auto_progress.py}; pasa. \\
+R-02 & Llegada válida con menos de 60 s en curso; luego, llegada con tiempo suficiente. &
+El primer punto no cierra; el segundo permite completar. Las aserciones de ambos casos pasaron. &
+\code{test_trip_auto_progress.py}; pasa. \\
+R-03 & Simulación con dispositivo inicialmente ausente y tramas del escenario de desvío. &
+Registro antes del envío, posiciones simuladas y detección/cierre del desvío. Los tres comportamientos pasaron en suites controladas. &
+\code{test_live_simulation.py}, \code{test_live_timeline.py}; pasa automatizado. La figura siguiente documenta la interfaz en un recorrido histórico. \\
+R-04 & Descargo rápido propio; motivo «Otro» sin texto. &
+El primero queda pendiente. El segundo se rechaza, conforme a lo observado en la suite. &
+\code{test_driver_home_simple.py}; pasa. \\
+R-05 & Conductor altera evidencia/valor de revisión, suplanta al solicitante o pretende autoaprobar. &
+Las operaciones se rechazan. La suite comprobó que solo la aprobación autorizada cambia el cumplimiento ajustado. &
+\code{test_driver_home_simple.py}, \code{test_evaluation_engine.py}; pasa. \\
+R-06 & 100, 1.000 y 10.000 posiciones sintéticas; 30 repeticiones con caché por tamaño y operación. &
+Objetivo p95 $\leq$ 3 s. Peor p95 registrado: 905 ms; mapa 283 ms y evaluación 224 ms para 10.000 posiciones. &
+\code{docs/quality/rendimiento.md}; pasa en el equipo medido. \\
+R-07 & Ventana de 30 días con tramas reales y simuladas; banco etiquetado de 30 escenarios. &
+Exclusión de tramas simuladas para MCS-02 y evaluación por el motor en MCS-04. Observado: 49/50 y 134/143, respectivamente. &
+\code{test_software_quality.py}, \code{test_incident_benchmark.py}; pasan las regresiones. \\
+\bottomrule
+\end{longtable}
+
+
+\begin{figure}[H]\centering
+\includegraphics[width=.57\linewidth]{img/timeline-simulada.png}
+\caption{Línea de tiempo de REC-2026-0778. El recorrido está etiquetado «Simulado». El evento de desvío registrado duró 127 s y alcanzó 297,3 m. Captura de historial.}
+\end{figure}
+
 \section*{7. RESUMEN DE RESULTADOS}
 \begin{itemize}
   \item \textbf{Casos ejecutados:} 10 de 10. \textbf{Pasan:} 10 (CP-07 tras corregir el defecto encontrado).
-  \item \textbf{Pruebas automatizadas de respaldo:} 98 pruebas Pytest de dominio y 109 pruebas nativas de Odoo, 0 fallos tras la corrección.
+  \item \textbf{Pruebas automatizadas de respaldo:} 113 pruebas Pytest y 175 pruebas nativas de Odoo, sin fallos ni errores, reejecutadas el 1 de diciembre de 2026. Los 10 casos de la campaña inicial se conservan por separado.
   \item \textbf{Datos reales:} CP-01 a CP-04 y CP-08 usan los recorridos reales; CP-05 a CP-07 usan simulados etiquetados.
 \end{itemize}
 

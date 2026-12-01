@@ -199,27 +199,34 @@
         <field name="name">transport.incident.justify.wizard.form</field>
         <field name="model">transport.incident.justify.wizard</field>
         <field name="arch" type="xml">
-            <form string="Justificación de incidencia operacional">
-                <sheet>
-                    <div class="alert alert-info" role="alert">
-                        <strong>Descargo Operacional:</strong> Seleccione el motivo e ingrese los detalles que justifican el retraso, desvío u omisión ocurrida durante el recorrido.
+            <form string="Justificar incidencia" class="o_georutex_justify_form">
+                <div class="grx-justify">
+                    <div class="grx-justify-context">
+                        <div>
+                            <label for="incident_id" string="Incidencia"/>
+                            <field name="incident_id" options="{'no_open': True}"/>
+                        </div>
+                        <div>
+                            <label for="trip_id" string="Recorrido"/>
+                            <field name="trip_id" options="{'no_open': True}"/>
+                        </div>
+                        <div>
+                            <label for="incident_type" string="Tipo de incidencia"/>
+                            <field name="incident_type"/>
+                        </div>
                     </div>
-                    <group>
-                        <group string="Datos del evento">
-                            <field name="incident_id" string="Incidencia"/>
-                            <field name="trip_id" string="Recorrido"/>
-                            <field name="incident_type" string="Tipo"/>
-                        </group>
-                        <group string="Motivo de descargo">
-                            <field name="justification_category" string="Categoría" widget="radio"/>
-                        </group>
-                    </group>
-                    <group string="Explicación detallada">
-                        <field name="justification_notes" placeholder="Describa brevemente qué ocurrió (ej. Cierre vial por manifestación o desvío ordenado por agentes de tránsito)..." nolabel="1"/>
-                    </group>
-                </sheet>
+                    <div class="grx-justify-reason" role="group" aria-labelledby="grx-justify-reason-title">
+                        <h2 id="grx-justify-reason-title">Motivo del descargo</h2>
+                        <field name="justification_category" widget="radio"/>
+                    </div>
+                    <div class="grx-justify-notes">
+                        <label for="justification_notes" string="¿Qué ocurrió?"/>
+                        <field name="justification_notes" placeholder="Describe brevemente lo que ocurrió."/>
+                        <p>El descargo quedará pendiente de revisión.</p>
+                    </div>
+                </div>
                 <footer>
-                    <button name="action_confirm_justification" string="Registrar y enviar descargo" type="object" class="btn-primary" icon="fa-paper-plane"/>
+                    <button name="action_confirm_justification" string="Enviar descargo" type="object" class="btn-primary"/>
                     <button string="Cancelar" class="btn-secondary" special="cancel"/>
                 </footer>
             </form>

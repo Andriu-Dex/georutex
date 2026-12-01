@@ -737,6 +737,21 @@ Los siguientes nombres son **los únicos identificadores técnicos autorizados**
 
 **Condición:** los números son objetivos iniciales calibrables, no valores ordenados por el docente. Rechazar tolerancias/radios negativos o nulos cuando no tengan sentido físico. Documentar equipo, escenario de caminata/vehículo, precisión y criterio usado para calibración; no adaptar umbrales retroactivamente con el único fin de favorecer los resultados.
 
+#### Justificación de tolerancias para la Actividad 6
+
+Consulta de las nueve versiones aprobadas el 1 de diciembre de 2026: todas comparten las siete configuraciones de ruta de esta tabla. Los tiempos de automatización corresponden a RF-17/RF-18 y deben evaluarse junto con la evidencia GPS.
+
+| Regla | Valor en uso | Justificación operativa |
+|---|---:|---|
+| Radio de parada | 30 m | Admite diferencias entre el punto de control y el acceso vehicular. Un radio mayor puede confundir calles paralelas. |
+| Semiancho del corredor | 40 m | Admite desplazamiento entre carriles y pequeños errores de posición. El ancho se mide desde la polilínea. |
+| Retraso | 300 s | Tolera variación operativa moderada. Un retraso de exactamente 5 min entra en tolerancia y 8 min la supera. |
+| Corte GPS | 180 s | Separa una interrupción sostenida de un retraso breve de telemetría. Los controles sin evidencia pueden quedar indeterminados. |
+| Precisión máxima reportada | 100 m | Descarta lecturas demasiado imprecisas para decidir cercanía. Una lectura admisible aún debe pasar la regla geométrica. |
+| Confirmación de desvío | 2 puntos, duración 10 s | Exige persistencia temporal y espacial para reducir avisos por un salto aislado. |
+| Inicio automático | Desde 30 min antes hasta el fin programado | Admite salida anticipada dentro de la ventana de su asignación. |
+| Cierre automático | Desde 60 s en curso | Evita cierres casi instantáneos cerca del inicio. Requiere punto válido en destino. |
+
 ### 7.2. Normalización de tiempos
 
 - Todos los timestamps de API se parsean como instantes con zona/offset; guardar en UTC.

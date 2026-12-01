@@ -144,7 +144,38 @@ La ejecución de las pruebas y la creación de archivos de configuración son au
 
 Aplicar controles de acceso por roles en backend, validación de datos GPS y geográficos, límites de sincronización, redacción de evidencia personal y protección de secretos. Documentar pruebas y decisiones en los entregables definidos en `requirements.md`, sección 12.3; asociar cada resultado a los requisitos y criterios de la rúbrica (secciones 11, 14, 15).
 
-## 8. Referencias técnicas
+## 8. Despliegue y modelo implementados para la defensa
+
+El receptor público recibe OsmAnd por HTTPS. La API de administración de Traccar permanece privada y Power BI consulta el esquema de lectura por separado.
+
+```mermaid
+flowchart LR
+    A["Teléfono · Traccar Client"] -->|"HTTPS · OsmAnd"| F["Tailscale Funnel"]
+    F -->|"5055 · receptor"| T["Traccar"]
+    O["Odoo 16 · Fleet y GeoRutex"] -->|"API autenticada · 8082 interna"| T
+    O --> P[("PostgreSQL · datos Odoo")]
+    P --> V["Vistas bi.*"]
+    B["Power BI Desktop"] -->|"georutex_bi · lectura local"| V
+```
+
+```mermaid
+erDiagram
+    FLEET_VEHICLE ||--o{ TRANSPORT_TRIP : asignado
+    FLEET_VEHICLE ||--o{ TRANSPORT_VEHICLE_POSITION : registra
+    TRANSPORT_ROUTE ||--o{ TRANSPORT_ROUTE_VERSION : versiona
+    TRANSPORT_ROUTE_VERSION ||--o{ TRANSPORT_ROUTE_STOP : define
+    TRANSPORT_ROUTE_VERSION ||--o{ TRANSPORT_TRIP : referencia
+    TRANSPORT_TRIP o|--o{ TRANSPORT_VEHICLE_POSITION : asocia
+    TRANSPORT_TRIP ||--o{ TRANSPORT_STOP_VISIT : evalua
+    TRANSPORT_ROUTE_STOP ||--o{ TRANSPORT_STOP_VISIT : referencia
+    TRANSPORT_TRIP ||--o{ TRANSPORT_TRIP_EVALUATION : conserva
+    TRANSPORT_TRIP ||--o{ TRANSPORT_INCIDENT : registra
+    TRANSPORT_TRIP_EVALUATION }o--o{ TRANSPORT_INCIDENT : vincula
+```
+
+Los nombres representan modelos Odoo: `fleet.vehicle` y `transport.*`. `transport.notification` entrega avisos mediante referencias al registro de origen. Las vistas `bi.*` son proyecciones de lectura, sin duplicar las entidades de operación.
+
+## 9. Referencias técnicas
 
 - Odoo 16, desarrollo: https://www.odoo.com/documentation/16.0/developer.html
 - Odoo 16, pruebas: https://www.odoo.com/documentation/16.0/developer/reference/backend/testing.html

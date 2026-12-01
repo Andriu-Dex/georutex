@@ -322,7 +322,7 @@ class TransportIncident(models.Model):
         """Open quick modal wizard to submit justification."""
         self.ensure_one()
         return {
-            "name": f"Justificar Incidencia — {self.name}",
+            "name": "Justificar incidencia",
             "type": "ir.actions.act_window",
             "res_model": "transport.incident.justify.wizard",
             "view_mode": "form",
