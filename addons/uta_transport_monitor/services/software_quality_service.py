@@ -8,7 +8,9 @@ import json
 import logging
 import os
 import time
-from odoo import api, models
+from datetime import timedelta
+
+from odoo import api, fields, models
 from ..domain.metrics import (
     calculate_mcs01_gps_integrity,
     calculate_mcs02_sync_accuracy,
@@ -17,6 +19,10 @@ from ..domain.metrics import (
 )
 
 _logger = logging.getLogger(__name__)
+
+
+MCS02_LOOKBACK = timedelta(days=30)
+MCS02_SAMPLE_PER_DEVICE = 50
 
 
 class TransportSoftwareQualityService(models.AbstractModel):
@@ -120,17 +126,27 @@ class TransportSoftwareQualityService(models.AbstractModel):
         total_expected = 0
         total_matched = 0
 
+        # Without a window Traccar returns only the latest fix per device,
+        # which made the sample trivial (one point per vehicle).
+        now = fields.Datetime.now()
+        from_time = (now - MCS02_LOOKBACK).strftime("%Y-%m-%dT%H:%M:%SZ")
+        to_time = now.strftime("%Y-%m-%dT%H:%M:%SZ")
         for v in vehicles:
             try:
-                # Query Traccar API independently for positions
                 raw_positions = client.get_positions(
                     device_id=v.traccar_device_id,
+                    from_time=from_time,
+                    to_time=to_time,
                 )
+                # MCS-02 measures the real GPS path. Simulated demo frames are
+                # purged from Odoo on demo cleanup while Traccar keeps them.
+                raw_positions = [
+                    raw for raw in raw_positions or []
+                    if not (raw.get("attributes") or {}).get("simulated")
+                ]
                 if not raw_positions:
                     continue
-                # Take sample of up to 50 positions per device
-                if len(raw_positions) > 50:
-                    raw_positions = raw_positions[-50:]
+                raw_positions = raw_positions[-MCS02_SAMPLE_PER_DEVICE:]
 
                 total_expected += len(raw_positions)
                 for raw in raw_positions:

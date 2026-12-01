@@ -151,3 +151,30 @@ class TestSoftwareQuality(TransactionCase):
 
         self.assertEqual(trips_before, trips_after)
         self.assertEqual(incidents_before, incidents_after)
+
+    def test_08_mcs02_samples_a_window_and_ignores_simulated_frames(self):
+        """Regression: without a window Traccar returns one fix per device (trivial sample)."""
+        from unittest.mock import patch
+        from odoo.addons.uta_transport_monitor.services.gps_sync import TransportGpsSyncService
+
+        self.env["fleet.vehicle"].search([("traccar_device_id", "!=", False)]).write(
+            {"traccar_device_id": False}
+        )
+        self.vehicle.traccar_device_id = 4711
+        for pos_id in (1, 2, 3):
+            self.env["transport.vehicle.position"].create({
+                "vehicle_id": self.vehicle.id,
+                "latitude": -1.25,
+                "longitude": -78.62,
+                "fix_time": datetime(2026, 11, 1, 10, pos_id, 0),
+                "traccar_position_id": pos_id,
+            })
+        raw = [{"id": pos_id, "attributes": {}} for pos_id in (1, 2, 3, 4)]
+        raw.append({"id": 99, "attributes": {"simulated": True}})  # purged demo frame
+        with patch.object(TransportGpsSyncService, "_get_traccar_client") as client:
+            client.return_value.get_positions.return_value = raw
+            res = self.quality_service.compute_mcs02_sync_accuracy()
+        kwargs = client.return_value.get_positions.call_args.kwargs
+        self.assertTrue(kwargs["from_time"] and kwargs["to_time"])
+        self.assertEqual(res["denominator"], 4)
+        self.assertEqual(res["numerator"], 3)
