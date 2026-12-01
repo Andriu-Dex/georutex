@@ -15,7 +15,7 @@ Módulo Odoo 16 Community para:
 - Dashboard gerencial interactivo y cálculo de métricas MT-01..08 y MCS-01..04.
 - Pruebas integrales extremo a extremo y evaluación de calidad ISO/IEC 25010.
     """,
-    "version": "16.0.11.0.0",
+    "version": "16.0.11.2.0",
     "category": "Fleet/Transport",
     "author": "GeoRutex Team",
     "license": "LGPL-3",
@@ -41,6 +41,7 @@ Módulo Odoo 16 Community para:
         "views/transport_evaluation_views.xml",
         "views/transport_trip_views.xml",
         "views/fleet_vehicle_views.xml",
+        "views/transport_demo_wizard_views.xml",
         "views/menu_views.xml",
         "views/public_home_templates.xml",
         "views/login_templates.xml",

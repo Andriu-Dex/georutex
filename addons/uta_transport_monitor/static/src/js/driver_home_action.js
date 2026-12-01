@@ -1,14 +1,51 @@
 /** @odoo-module **/
 
 import { registry } from "@web/core/registry";
-import { Component, onMounted, onWillUnmount, useRef, useState } from "@odoo/owl";
+import { Component, onMounted, onWillUnmount, useEffect, useRef, useState } from "@odoo/owl";
+import { Dialog } from "@web/core/dialog/dialog";
 import { useService } from "@web/core/utils/hooks";
 import {
-    runGeorutexEntrance,
-    animateGeorutexTrajectory,
     captureGeorutexFlip,
     playGeorutexFlip,
 } from "./georutex_motion";
+
+class QuickJustificationDialog extends Component {
+    static template = "uta_transport_monitor.QuickJustificationDialog";
+    static components = { Dialog };
+    static props = ["close", "incident", "categories", "onSubmitted"];
+
+    setup() {
+        this.orm = useService("orm");
+        this.state = useState({ category: "", notes: "", saving: false, error: "" });
+    }
+
+    get canSubmit() {
+        return this.state.category && !this.state.saving
+            && (this.state.category !== "other" || this.state.notes.trim());
+    }
+
+    selectCategory(category) {
+        this.state.category = category;
+    }
+
+    async submit() {
+        if (!this.canSubmit) return;
+        this.state.saving = true;
+        this.state.error = "";
+        try {
+            await this.orm.call("transport.incident", "submit_quick_justification", [
+                [this.props.incident.id], this.state.category, this.state.notes,
+            ]);
+        } catch (error) {
+            this.state.error = error.exceptionName === "odoo.exceptions.UserError"
+                ? error.data.message : "No se pudo enviar la justificación.";
+            this.state.saving = false;
+            return;
+        }
+        this.props.onSubmitted();
+        this.props.close();
+    }
+}
 
 export class GeoRutexDriverHomeAction extends Component {
     static template = "uta_transport_monitor.GeoRutexDriverHomeAction";
@@ -19,8 +56,8 @@ export class GeoRutexDriverHomeAction extends Component {
         this.notification = useService("notification");
         this.userService = useService("user");
         this.drawer = useService("georutex_drawer");
+        this.dialog = useService("dialog");
 
-        this.rootRef = useRef("driverHomeRoot");
         this.mapRef = useRef("driverMapCanvas");
         this.tripsListRef = useRef("driverTripsList");
 
@@ -28,9 +65,10 @@ export class GeoRutexDriverHomeAction extends Component {
         this._layerGroup = null;
         this._stopMarkers = new Map();
         this._refreshTimer = null;
-        this._revertMotion = null;
-        this._revertTrajectory = null;
         this._hasFittedMap = false;
+        this._polling = false;
+        this._lastRefresh = performance.now();
+        this._requestId = 0;
 
         this._onWindowResize = () => {
             if (this._map) {
@@ -56,40 +94,31 @@ export class GeoRutexDriverHomeAction extends Component {
                 total_incidents: 0,
             },
             featuredTrip: null,
+            hero: { mode: "none", today: [], pending_justifications: { count: 0, items: [] } },
+            categories: [],
+            clock: performance.now(),
+            detailsOpen: false,
             vehicles: [],
             trips: [],
             incidents: [],
         });
 
-        onMounted(async () => {
-            await this.loadDriverHome(false);
-            this._ensureMapAndRender();
-            this._revertMotion = runGeorutexEntrance(this.rootRef.el, [
-                { selector: ".grx-drv-hero-surface, .grx-drv-unassigned-card", y: 12, duration: 0.36, stagger: 0.04 },
-                { selector: ".grx-surface-panel", y: 12, duration: 0.34, stagger: 0.04 },
-            ]);
-            window.setTimeout(() => {
-                this._revertTrajectory = animateGeorutexTrajectory(this.rootRef.el);
-            }, 80);
+        onMounted(() => {
+            void this.loadDriverHome();
             window.addEventListener("resize", this._onWindowResize);
-            this._refreshTimer = window.setInterval(() => {
-                void this.loadDriverHome(false, true);
-            }, 30000);
+            this._refreshTimer = window.setInterval(() => void this.tick(), 1000);
         });
+        useEffect(
+            () => this._ensureMapAndRender(),
+            () => [this.mapRef.el, this.state.featuredTrip],
+        );
 
         onWillUnmount(() => {
+            this._requestId++;
             window.removeEventListener("resize", this._onWindowResize);
             if (this._refreshTimer) {
                 window.clearInterval(this._refreshTimer);
                 this._refreshTimer = null;
-            }
-            if (this._revertMotion) {
-                this._revertMotion();
-                this._revertMotion = null;
-            }
-            if (this._revertTrajectory) {
-                this._revertTrajectory();
-                this._revertTrajectory = null;
             }
             if (this._map) {
                 this._map.remove();
@@ -98,6 +127,61 @@ export class GeoRutexDriverHomeAction extends Component {
                 this._stopMarkers.clear();
             }
         });
+    }
+
+    async tick() {
+        const now = performance.now();
+        if (this.state.hero.mode === "next") this.state.clock = now;
+        const active = this.state.hero.mode === "in_progress";
+        if (this._polling || this.state.isLoading || this.state.isTransitioning
+            || now - this._lastRefresh < (active ? 5000 : 30000)) return;
+
+        this._polling = true;
+        this._lastRefresh = now;
+        const requestId = this._requestId;
+        try {
+            if (active) {
+                try {
+                    await this.orm.silent.call("transport.trip", "action_live_refresh", [
+                        [this.state.hero.trip.id],
+                    ]);
+                } catch {
+                    console.warn("GeoRutex live refresh failed. Reloading stored trip data.");
+                }
+            }
+            if (this._refreshTimer && requestId === this._requestId && !this.state.isTransitioning) {
+                await this.loadDriverHome(false, true);
+            }
+        } finally {
+            this._polling = false;
+        }
+    }
+
+    get countdown() {
+        const seconds = this.state.hero.trip.starts_in_s
+            - Math.floor((this.state.clock - this._countdownOrigin) / 1000);
+        if (seconds === 0) return "ahora";
+        const remaining = Math.abs(seconds);
+        const hours = Math.floor(remaining / 3600);
+        const minutes = Math.floor((remaining % 3600) / 60);
+        const duration = hours ? `${hours} h ${minutes} min`
+            : minutes ? `${minutes} min` : `${remaining} s`;
+        return seconds > 0 ? `en ${duration}` : `hace ${duration}`;
+    }
+
+    openQuickJustification(incident) {
+        this.dialog.add(QuickJustificationDialog, {
+            incident,
+            categories: this.state.categories,
+            onSubmitted: () => {
+                this.notification.add("Justificación enviada.", { type: "success" });
+                void this.loadDriverHome();
+            },
+        });
+    }
+
+    toggleDetails() {
+        this.state.detailsOpen = !this.state.detailsOpen;
     }
 
     get primaryVehicle() {
@@ -131,15 +215,6 @@ export class GeoRutexDriverHomeAction extends Component {
             return `${v.speed} km/h`;
         }
         return "Sin datos";
-    }
-
-    get nextScheduledTrip() {
-        const featuredId = this.state.featuredTrip ? this.state.featuredTrip.id : null;
-        return (
-            (this.state.trips || []).find(
-                (t) => t.state === "scheduled" && t.id !== featuredId
-            ) || null
-        );
     }
 
     setTripFilter(nextFilter) {
@@ -178,6 +253,8 @@ export class GeoRutexDriverHomeAction extends Component {
                 this._map.remove();
                 this._map = null;
                 this._layerGroup = null;
+                this._hasFittedMap = false;
+                this._stopMarkers.clear();
             }
             return;
         }
@@ -194,9 +271,6 @@ export class GeoRutexDriverHomeAction extends Component {
             }).addTo(this._map);
 
             this._layerGroup = window.L.layerGroup().addTo(this._map);
-            window.setTimeout(() => {
-                if (this._map) this._map.invalidateSize();
-            }, 160);
         }
         this._renderMap();
     }
@@ -280,28 +354,39 @@ export class GeoRutexDriverHomeAction extends Component {
     }
 
     async loadDriverHome(showNotice = false, silent = false) {
+        const requestId = ++this._requestId;
         if (!silent) {
             this.state.isLoading = true;
             this.state.error = "";
         }
         try {
-            const payload = await this.orm.call(
+            const orm = silent ? this.orm.silent : this.orm;
+            const payload = await orm.call(
                 "transport.trip",
                 "get_driver_home_data",
                 []
             );
+            if (requestId !== this._requestId) return;
+            this._countdownOrigin = performance.now();
+            this.state.clock = this._countdownOrigin;
+            if (payload.hero.mode !== this.state.hero.mode) {
+                this._lastRefresh = this._countdownOrigin;
+            }
+            this.state.hero = payload.hero;
+            this.state.categories = payload.justification_categories;
             this.state.driverName = payload.driver_name || "Conductor";
             this.state.driverEmail = payload.driver_email || "";
             this.state.localDateLabel = payload.local_date_label || "";
             this.state.localTimeLabel = payload.local_time_label || "";
             this.state.stats = payload.stats || this.state.stats;
+            if (this.state.featuredTrip?.id !== payload.featured_trip?.id) {
+                this._hasFittedMap = false;
+            }
             this.state.featuredTrip = payload.featured_trip || null;
             this.state.vehicles = payload.vehicles || [];
             this.state.trips = payload.trips || [];
             this.state.incidents = payload.incidents || [];
             this.state.error = "";
-
-            window.setTimeout(() => this._ensureMapAndRender(), 40);
 
             if (showNotice) {
                 this.notification.add("Jornada operativa actualizada.", {
@@ -310,6 +395,7 @@ export class GeoRutexDriverHomeAction extends Component {
                 });
             }
         } catch (err) {
+            if (requestId !== this._requestId) return;
             console.error("GeoRutexDriverHome load error:", err);
             const msg = String((err && err.message) || "");
             if (msg.toLowerCase().includes("session") || (err && err.name === "SessionExpiredError")) {
@@ -321,7 +407,7 @@ export class GeoRutexDriverHomeAction extends Component {
                     "No se pudo conectar con el servidor para cargar tu jornada. Reintenta en unos segundos.";
             }
         } finally {
-            if (!silent) {
+            if (!silent && requestId === this._requestId) {
                 this.state.isLoading = false;
             }
         }
@@ -337,7 +423,7 @@ export class GeoRutexDriverHomeAction extends Component {
         }
         this.state.isTransitioning = true;
         try {
-            await this.orm.call(
+            const result = await this.orm.call(
                 "transport.trip",
                 "action_driver_transition_trip",
                 [tripId, targetAction]
@@ -349,6 +435,9 @@ export class GeoRutexDriverHomeAction extends Component {
                 { type: "success", sticky: false }
             );
             await this.loadDriverHome(false);
+            if (result.action) {
+                await this.actionService.doAction(result.action);
+            }
         } catch (err) {
             console.error("GeoRutexDriverHome transition error:", err);
             this.notification.add(

@@ -561,15 +561,27 @@ def evaluate_trip_compliance(
             f"Llegada tardía ({round(end_delay_s / 60)} min de retraso)."
         )
 
-    summary = (
-        "Recorrido conforme"
-        if is_compliant_gross
-        else f"No conforme: {'; '.join(non_compliance_reasons)}"
+    # A required stop without GPS evidence cannot count as visited (MT-01), so
+    # an otherwise clean trip is not determinable rather than compliant.
+    req_indet = sum(
+        1 for s in stops_eval if s["status"] == "indeterminate" and s["required"]
     )
+    compliance_determinable = not (is_compliant_gross and req_indet)
+    if not compliance_determinable:
+        is_compliant_gross = False
+        summary = (
+            f"Indeterminado: {req_indet} control(es) obligatorio(s) "
+            "sin evidencia GPS suficiente."
+        )
+    elif is_compliant_gross:
+        summary = "Recorrido conforme"
+    else:
+        summary = f"No conforme: {'; '.join(non_compliance_reasons)}"
 
     return {
         "integrity_status": integrity_status,
         "is_compliant_gross": is_compliant_gross,
+        "compliance_determinable": compliance_determinable,
         # is_compliant_adjusted will update with justifications
         "is_compliant_adjusted": is_compliant_gross,
         "start_punctuality": start_punctuality,
@@ -588,3 +600,31 @@ def evaluate_trip_compliance(
         "gps_gap_duration_s": gap_duration,
         "evaluation_summary": summary,
     }
+
+
+def calculate_travelled_distance(
+    positions: List[Dict[str, Any]],
+    actual_start_utc=None,
+    actual_end_utc=None,
+    accuracy_max_m: float = 100.0,
+) -> Optional[float]:
+    """Haversine length in meters of the valid GPS track between actual start and end (MT-06).
+
+    Returns ``None`` when fewer than two usable points exist, so MT-06 reports
+    N/A instead of a fabricated distance.
+    """
+    # ponytail: stationary GPS jitter adds a few meters per stop; filter by
+    # minimum displacement if MT-06 shows systematic overestimation.
+    track = [
+        p for p in positions
+        if p.get("is_valid", True)
+        and (p.get("accuracy") is None or p["accuracy"] <= accuracy_max_m)
+        and (actual_start_utc is None or p["fix_time"] >= actual_start_utc)
+        and (actual_end_utc is None or p["fix_time"] <= actual_end_utc)
+    ]
+    if len(track) < 2:
+        return None
+    return sum(
+        haversine_distance(a["latitude"], a["longitude"], b["latitude"], b["longitude"])
+        for a, b in zip(track, track[1:])
+    )

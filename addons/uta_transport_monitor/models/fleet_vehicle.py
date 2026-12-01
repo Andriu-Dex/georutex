@@ -1,6 +1,7 @@
 """Extension of Fleet vehicle model with GPS tracking capabilities."""
 
 from datetime import timedelta, timezone
+import logging
 import secrets
 import zoneinfo
 from odoo import api, fields, models
@@ -11,6 +12,8 @@ from ..integrations.traccar_client import (
     TraccarAuthError,
     TraccarConnectionError,
 )
+
+_logger = logging.getLogger(__name__)
 
 
 def gps_error_message(exc):
@@ -108,9 +111,18 @@ class FleetVehicle(models.Model):
         string="Última hora GPS (Ecuador)",
         compute="_compute_last_gps_time_local",
     )
+    last_live_sync_at = fields.Datetime(
+        string="Último intento de sincronización en vivo",
+        readonly=True,
+        copy=False,
+    )
     last_gps_fix_time = fields.Datetime(
         string="Última posición GPS (UTC)",
         readonly=True,
+    )
+    last_gps_source = fields.Selection(
+        [("real", "Real"), ("simulated", "Simulado"), ("unverified", "No verificado")],
+        string="Fuente del último GPS", readonly=True, copy=False,
     )
     last_gps_latitude = fields.Float(
         string="Última latitud",
@@ -239,6 +251,32 @@ class FleetVehicle(models.Model):
         for vehicle in self:
             token = secrets.token_hex(16).upper()
             vehicle.traccar_unique_id = f"GRX-{token}"
+            vehicle._register_traccar_device()
+
+    def _register_traccar_device(self):
+        """Create or rebind the Traccar device for this vehicle's uniqueId.
+
+        Without a registered device Traccar rejects the phone's positions as
+        "Unknown device". A Traccar outage must not block identifier
+        generation, so failures are logged and the device can be created later.
+        """
+        self.ensure_one()
+        client = self.env["transport.gps.sync.service"]._get_traccar_client()
+        name = self.name or self.license_plate or self.traccar_unique_id
+        try:
+            if self.traccar_device_id:
+                client.update_device(
+                    self.traccar_device_id, name, self.traccar_unique_id
+                )
+            else:
+                device = client.create_device(name, self.traccar_unique_id)
+                self.traccar_device_id = device.get("id")
+        except (TraccarApiError, TraccarAuthError, TraccarConnectionError) as exc:
+            _logger.warning(
+                "Traccar device registration failed for vehicle %s: %s",
+                self.id,
+                exc,
+            )
 
     @api.model
     def get_live_fleet_positions(self):
@@ -286,7 +324,7 @@ class FleetVehicle(models.Model):
                 "fix_time_local": v.last_gps_time_local or "Sin datos",
                 "freshness": v.gps_freshness_state or "no_data",
                 "age_seconds": v.last_gps_age_seconds or 0,
-                "is_simulated": v.is_simulated,
+                "is_simulated": v.is_simulated or v.last_gps_source == "simulated",
                 "is_physical_accredited": v.is_physical_accredited,
                 "has_coordinates": bool(
                     v.last_gps_latitude and v.last_gps_longitude
@@ -353,7 +391,7 @@ class FleetVehicle(models.Model):
             "fix_time_local": self.last_gps_time_local or "Sin datos",
             "freshness": self.gps_freshness_state or "no_data",
             "age_seconds": self.last_gps_age_seconds or 0,
-            "is_simulated": self.is_simulated,
+            "is_simulated": self.is_simulated or self.last_gps_source == "simulated",
             "is_physical_accredited": self.is_physical_accredited,
             "history_trail": history_trail,
         }

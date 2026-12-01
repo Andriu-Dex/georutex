@@ -51,6 +51,7 @@
                             <field name="evaluator_user_id"/>
                             <field name="integrity_status" widget="badge"/>
                             <field name="is_compliant_gross"/>
+                            <field name="compliance_determinable"/>
                             <field name="is_compliant_adjusted"/>
                         </group>
                     </group>

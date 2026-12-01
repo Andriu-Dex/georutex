@@ -4,9 +4,11 @@ from datetime import timedelta, timezone
 import json
 import zoneinfo
 from odoo import api, fields, models
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from .transport_route_version import format_duration_spanish
 from ..domain.geo import haversine_distance, is_valid_coordinate
+
+MANAGER_GROUP = "uta_transport_monitor.group_transport_manager"
 
 
 class TransportTrip(models.Model):
@@ -74,6 +76,18 @@ class TransportTrip(models.Model):
         index=True,
         copy=False,
         help="Identificador del lote del simulador que generó este recorrido.",
+    )
+    live_simulation_state = fields.Selection(
+        [("idle", "Sin iniciar"), ("running", "En ejecución"),
+         ("done", "Terminada"), ("stopped", "Detenida")],
+        string="Simulación en vivo", default="idle", readonly=True, copy=False,
+        groups=MANAGER_GROUP,
+    )
+    live_simulation_track = fields.Text(readonly=True, copy=False, groups=MANAGER_GROUP)
+    live_simulation_started_at = fields.Datetime(readonly=True, copy=False, groups=MANAGER_GROUP)
+    live_simulation_sent = fields.Integer(readonly=True, copy=False, groups=MANAGER_GROUP)
+    live_simulation_progress = fields.Char(
+        compute="_compute_live_simulation_progress", groups=MANAGER_GROUP,
     )
     state = fields.Selection(
         selection=[
@@ -176,12 +190,33 @@ class TransportTrip(models.Model):
         readonly=True,
         help="Primer momento confirmado por GPS en que el vehículo llegó al destino.",
     )
-    actual_start_evidence = fields.Char(
+    actual_start_evidence = fields.Selection(
+        [
+            ("gps_geofence", "Automático por geocerca GPS"),
+            ("reconciled_earliest", "Primera posición registrada"),
+            ("first_valid_fix_fallback", "Primera posición válida"),
+            ("manual_start_fallback", "Inicio manual"),
+            ("no_data", "Sin datos"),
+            ("insufficient_accuracy", "Precisión insuficiente"),
+            ("origin_geofence_departure", "Salida de la geocerca de origen"),
+            ("still_at_origin", "Permanece en el origen"),
+            ("first_moving_fix_outside_origin", "Primera posición en movimiento fuera del origen"),
+            ("first_valid_fix_no_origin", "Primera posición válida sin origen"),
+        ],
         string="Evidencia salida real",
         readonly=True,
         help="Criterio técnico de inferencia de salida de origen.",
     )
-    actual_end_evidence = fields.Char(
+    actual_end_evidence = fields.Selection(
+        [
+            ("gps_geofence", "Automático por geocerca GPS"),
+            ("reconciled_latest", "Última posición registrada"),
+            ("last_valid_fix_fallback", "Última posición válida"),
+            ("manual_end_fallback", "Fin manual"),
+            ("no_data", "Sin datos"),
+            ("destination_geofence_arrival", "Llegada a la geocerca de destino"),
+            ("destination_not_reached", "Sin llegada registrada"),
+        ],
         string="Evidencia llegada real",
         readonly=True,
         help="Criterio técnico de inferencia de llegada a destino.",
@@ -850,14 +885,17 @@ class TransportTrip(models.Model):
                     or trip.first_gps_fix_utc > earliest
                 ):
                     vals["first_gps_fix_utc"] = earliest
-                if trip.state in ("in_progress", "completed"):
+                if (
+                    trip.state in ("in_progress", "completed")
+                    and trip.actual_start_evidence != "gps_geofence"
+                ):
                     if (
                         not trip.actual_start_utc
                         or trip.actual_start_utc > earliest
                     ):
                         vals["actual_start_utc"] = earliest
                         vals["actual_start_evidence"] = "reconciled_earliest"
-                if trip.state == "completed":
+                if trip.state == "completed" and trip.actual_end_evidence != "gps_geofence":
                     if (
                         not trip.actual_end_utc
                         or trip.actual_end_utc < latest
@@ -920,12 +958,39 @@ class TransportTrip(models.Model):
 
     def action_start(self):
         """Transition from scheduled to in_progress."""
+        self.check_access_rights("write")
+        self.check_access_rule("write")
+        return self._start_trip()
+
+    def _start_trip(self, fix_time=None):
         for trip in self:
             if trip.state != "scheduled":
                 raise UserError(
                     f"Solo recorridos en Programado pueden iniciarse "
                     f"(actual: {trip.state})."
                 )
+            if fix_time or trip.source_type == "real":
+                trip.flush_model(["vehicle_id", "state"])
+                # Lock all eligible rows so simultaneous starts for different
+                # trips of this vehicle also conflict under repeatable read.
+                self.env.cr.execute(
+                    """
+                    SELECT id, state FROM transport_trip
+                    WHERE vehicle_id = %s AND state IN ('scheduled', 'in_progress')
+                    ORDER BY id FOR UPDATE
+                    """,
+                    [trip.vehicle_id.id],
+                )
+                if any(state == "in_progress" for _, state in self.env.cr.fetchall()):
+                    raise UserError("El vehículo ya tiene un recorrido en curso.")
+            if fix_time:
+                trip.write({
+                    "state": "in_progress",
+                    "first_gps_fix_utc": min(trip.first_gps_fix_utc or fix_time, fix_time),
+                    "actual_start_utc": fix_time,
+                    "actual_start_evidence": "gps_geofence",
+                })
+                continue
             now = fields.Datetime.now()
             vals = {
                 "state": "in_progress",
@@ -944,15 +1009,46 @@ class TransportTrip(models.Model):
             trip.write(vals)
         return True
 
+    def _can_start_manually(self):
+        self.ensure_one()
+        return self.state == "scheduled" and (
+            self.source_type != "real"
+            or not self.sudo().search_count([
+                ("vehicle_id", "=", self.vehicle_id.id),
+                ("state", "=", "in_progress"),
+            ])
+        )
+
     def action_complete(self):
         """Transition from in_progress to completed."""
+        self.check_access_rights("write")
+        self.check_access_rule("write")
+        result = True
+        for trip in self:
+            prompt = trip._finish_trip()
+            if prompt and len(self) == 1:
+                result = prompt
+        return result
+
+    def _complete_trip(self, fix_time=None):
         for trip in self:
             if trip.state != "in_progress":
                 raise UserError(
                     f"Solo recorridos En Curso pueden finalizarse "
                     f"(actual: {trip.state})."
                 )
+            if fix_time:
+                trip.write({
+                    "state": "completed",
+                    "actual_end_utc": fix_time,
+                    "actual_end_evidence": "gps_geofence",
+                })
+                continue
             now = fields.Datetime.now()
+            if trip.source_type == "real" and not self.env.context.get("skip_gps_sync"):
+                # Pull the full Traccar history of the window; periodic syncs
+                # only fetch each device's latest position.
+                self.env["transport.trip.service"].sync_trip_gps_telemetry(trip)
             vals = {
                 "state": "completed",
                 "manual_end_utc": now,
@@ -969,9 +1065,116 @@ class TransportTrip(models.Model):
             trip.write(vals)
         return True
 
+    def _finish_trip(self, fix_time=None):
+        self.ensure_one()
+        self._complete_trip(fix_time)
+        self.with_context(skip_gps_sync=True).action_evaluate_trip()
+        evaluation = self.evaluation_ids.sorted("id", reverse=True)[:1]
+        domain = [
+            ("trip_id", "=", self.id),
+            ("id", "in", evaluation.incident_ids.ids),
+            ("source", "=", "automatic"),
+            ("state", "=", "pending"),
+            ("justification_submitted_at", "=", False),
+        ]
+        count = self.env["transport.incident"].search_count(domain)
+        if not count:
+            return False
+        self.env["transport.notification"].notify_users(
+            self.driver_user_id,
+            title="Recorrido finalizado con incidencias",
+            message=f"Incidencias que debes justificar en el recorrido {self.name}: {count}.",
+            category="evaluation_ready",
+            severity="warning",
+            res_model=self._name,
+            res_id=self.id,
+            dedup_key=f"trip_finish_incidents:{evaluation.id}",
+        )
+        return {
+            "type": "ir.actions.act_window",
+            "name": "Justifica las incidencias del recorrido",
+            "res_model": "transport.incident",
+            "views": [
+                (self.env.ref("uta_transport_monitor.view_transport_incident_tree").id, "tree"),
+                (False, "form"),
+            ],
+            "domain": domain,
+            "target": "current",
+        }
+
+    @api.depends("live_simulation_sent", "live_simulation_track")
+    def _compute_live_simulation_progress(self):
+        for trip in self:
+            total = len(json.loads(trip.live_simulation_track or "[]"))
+            trip.live_simulation_progress = f"Tramas enviadas: {trip.live_simulation_sent} de {total}"
+
+    def _check_live_simulation_access(self):
+        self.ensure_one()
+        if not self.env.user.has_group(MANAGER_GROUP):
+            raise AccessError("Solo los gestores de transporte pueden controlar la simulación en vivo.")
+        self.check_access_rights("write")
+        self.check_access_rule("write")
+
+    def action_start_live_simulation(self):
+        self._check_live_simulation_access()
+        return self.env["transport.trip.simulation.service"]._start_live_simulation(self)
+
+    def action_stop_live_simulation(self):
+        self._check_live_simulation_access()
+        if not self.env["transport.gps.sync.service"]._lock_vehicle(self.vehicle_id):
+            raise UserError("El vehículo se está sincronizando. Inténtalo de nuevo.")
+        self.live_simulation_state = "stopped"
+        return True
+
+    def _advance_live_simulation(self):
+        self.ensure_one()
+        self.env["transport.trip.simulation.service"]._advance_live_simulation(self)
+
+    def _check_live_trip_access(self):
+        self.ensure_one()
+        self.check_access_rights("read")
+        self.check_access_rule("read")
+        user = self.env.user
+        if (
+            user.has_group("uta_transport_monitor.group_transport_driver")
+            and not user.has_group("uta_transport_monitor.group_transport_manager")
+            and self.driver_user_id != user
+            and self.driver_id != user.partner_id
+        ):
+            raise AccessError("Solo puedes consultar el seguimiento de tus propios recorridos.")
+
+    def get_live_timeline(self):
+        """Return the timeline for an accessible trip without persisting evaluations."""
+        self._check_live_trip_access()
+        service = self.env["transport.trip.evaluation.service"]
+        params = service._get_evaluation_parameters(self)
+        polyline = service._get_polyline_coordinates(self)
+        positions = service._get_positions(self)
+        deviations = service._detect_deviations(positions, polyline, params)
+        return service._build_live_timeline(self, positions, polyline, params, deviations)
+
+    def action_live_refresh(self):
+        self._check_live_trip_access()
+        trip = self.sudo()
+        simulation_state = trip.live_simulation_state
+        if simulation_state == "running":
+            trip._advance_live_simulation()
+        elif self.state != "in_progress" and not (
+            self.state == "scheduled" and simulation_state == "done"
+        ):
+            return False
+        sync_service = self.env["transport.gps.sync.service"].sudo()
+        return bool(sync_service.sync_vehicle_positions(
+            trip.vehicle_id, live_poll=True,
+            simulation_start=trip.live_simulation_started_at
+            if simulation_state in ("running", "done") else None,
+        ))
+
     def action_evaluate_trip(self):
         """Trigger automated evaluation engine for this trip (Phase 4)."""
         self.ensure_one()
+        if self.source_type == "real" and not self.env.context.get("skip_gps_sync"):
+            self.env["transport.trip.service"].sync_trip_gps_telemetry(self)
         eval_service = self.env["transport.trip.evaluation.service"]
         evaluation = eval_service.evaluate_trip(self)
         status_label = (
@@ -1059,7 +1262,8 @@ class TransportTrip(models.Model):
         driver only receives their own trips, assigned vehicles, and incidents.
         """
         tz_ec = zoneinfo.ZoneInfo("America/Guayaquil")
-        now_ec = fields.Datetime.now().replace(tzinfo=timezone.utc).astimezone(
+        now_utc = fields.Datetime.now()
+        now_ec = now_utc.replace(tzinfo=timezone.utc).astimezone(
             tz_ec
         )
         user = self.env.user
@@ -1074,19 +1278,24 @@ class TransportTrip(models.Model):
             )
 
         # Own trips (record-rule filtered for drivers)
+        driver_domain = [
+            "|",
+            ("driver_user_id", "=", user.id),
+            ("driver_id", "=", user.partner_id.id),
+        ]
         own_domain = []
         if user.has_group("uta_transport_monitor.group_transport_driver") and not (
             user.has_group("uta_transport_monitor.group_transport_manager")
             or user.has_group("uta_transport_monitor.group_transport_analyst")
         ):
-            own_domain = [
-                "|",
-                ("driver_user_id", "=", user.id),
-                ("driver_id", "=", user.partner_id.id),
-            ]
+            own_domain = driver_domain
 
         all_trips = self.search(own_domain, order="scheduled_start_utc desc, id desc")
         state_labels = dict(self._fields["state"].selection)
+        own_trips = all_trips if own_domain else self.search(
+            driver_domain, order="scheduled_start_utc desc, id desc"
+        )
+        hero, today = self._get_driver_home_summary(own_trips, now_utc, now_ec)
         trips_payload = []
         for trip in all_trips[:8]:
             trips_payload.append({
@@ -1135,7 +1344,7 @@ class TransportTrip(models.Model):
                 "has_coordinates": bool(
                     veh.last_gps_latitude and veh.last_gps_longitude
                 ),
-                "is_simulated": veh.is_simulated,
+                "is_simulated": veh.is_simulated or veh.last_gps_source == "simulated",
             })
 
         # Own incidents (record-rule filtered)
@@ -1144,6 +1353,28 @@ class TransportTrip(models.Model):
         inc_type_labels = dict(inc_model._fields["incident_type"].selection)
         inc_sev_labels = dict(inc_model._fields["severity"].selection)
         inc_state_labels = dict(inc_model._fields["state"].selection)
+        pending = inc_model.search([
+            "|",
+            ("trip_id.driver_user_id", "=", user.id),
+            ("trip_id.driver_id", "=", user.partner_id.id),
+            ("source", "=", "automatic"),
+            ("state", "=", "pending"),
+            ("justification_submitted_at", "=", False),
+        ])
+        hero["today"] = today
+        hero["pending_justifications"] = {
+            "count": len(pending),
+            "items": [
+                {
+                    "id": incident.id,
+                    "code": incident.name,
+                    "type_label": inc_type_labels[incident.incident_type],
+                    "trip_code": incident.trip_id.name,
+                    "time": _fmt_ec(incident.timestamp_utc),
+                }
+                for incident in pending
+            ],
+        }
         incidents_payload = []
         for inc in all_incidents[:6]:
             incidents_payload.append({
@@ -1177,7 +1408,8 @@ class TransportTrip(models.Model):
 
         # Featured trip (active in_progress or next scheduled) with real telemetry & map data
         featured = (
-            all_trips.filtered(lambda t: t.state == "in_progress")[:1]
+            self.browse(hero["trip"]["id"] if hero["trip"] else [])
+            or all_trips.filtered(lambda t: t.state == "in_progress")[:1]
             or all_trips.filtered(lambda t: t.state == "scheduled")[:1]
             or all_trips[:1]
         )
@@ -1343,10 +1575,13 @@ class TransportTrip(models.Model):
                 "punctuality_label": punctuality_label,
                 "punctuality_tone": punctuality_tone,
                 "reference_polyline": ref_polyline,
-                "can_start": trip.state in ("draft", "scheduled"),
+                "can_start": (
+                    hero["trip"]["can_start"] if hero["trip"] else trip._can_start_manually()
+                ),
                 "can_complete": trip.state == "in_progress",
             }
 
+        wizard = self.env["transport.incident.justify.wizard"]
         return {
             "driver_name": user.name,
             "driver_email": user.email or user.login,
@@ -1371,7 +1606,77 @@ class TransportTrip(models.Model):
             "vehicles": vehicles_payload,
             "trips": trips_payload,
             "incidents": incidents_payload,
+            "hero": hero,
+            "justification_categories": wizard._fields[
+                "justification_category"
+            ]._description_selection(self.env),
         }
+
+    def _get_driver_home_summary(self, trips, now_utc, now_local):
+        def local_time(utc_time):
+            return utc_time.replace(tzinfo=timezone.utc).astimezone(now_local.tzinfo)
+
+        def trip_row(trip):
+            return {
+                "id": trip.id,
+                "code": trip.name,
+                "route_name": trip.route_id.name,
+                "planned_start_local": local_time(trip.scheduled_start_utc).strftime("%H:%M"),
+                "state_label": state_labels[trip.state],
+                "source_label": source_labels[trip.source_type],
+            }
+
+        state_labels = dict(self._fields["state"].selection)
+        source_labels = {"real": "Real", "simulated": "Simulado"}
+        today_date = now_local.date()
+        midnight = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+        first_utc = midnight.astimezone(timezone.utc).replace(tzinfo=None)
+        tomorrow_utc = first_utc + timedelta(days=1)
+        upcoming = trips.filtered(lambda trip: trip.scheduled_start_utc >= first_utc)
+        today = [
+            trip_row(trip) for trip in reversed(upcoming)
+            if trip.scheduled_start_utc < tomorrow_utc
+        ]
+        trip = trips.filtered(lambda trip: trip.state == "in_progress")[:1]
+        mode = "in_progress"
+        if not trip:
+            trip = upcoming.filtered(lambda trip: trip.state == "scheduled")[-1:]
+            mode = "next"
+        if not trip:
+            return {"mode": "none", "trip": False}, today
+
+        start = local_time(trip.scheduled_start_utc)
+        day_offset = (start.date() - today_date).days
+        summary = {
+            **trip_row(trip),
+            "route_code": trip.route_id.code,
+            "vehicle_name": trip.vehicle_id.name,
+            "vehicle_plate": trip.vehicle_id.license_plate or "",
+            "source_type": trip.source_type,
+            "planned_end_local": (
+                local_time(trip.scheduled_end_utc).strftime("%H:%M")
+                if trip.scheduled_end_utc else ""
+            ),
+            "date_label": {0: "Hoy", 1: "Mañana"}.get(day_offset, start.strftime("%d/%m/%Y")),
+            "starts_in_s": int((trip.scheduled_start_utc - now_utc).total_seconds()),
+            "can_start": trip._can_start_manually(),
+        }
+        hero = {"mode": mode, "trip": summary}
+        if mode == "in_progress":
+            timeline = trip.get_live_timeline()
+            next_stop = next((
+                event for event in timeline["events"]
+                if event["kind"] == "stop" and event["status"] == "pending"
+            ), None)
+            hero.update({
+                "progress": timeline["progress"],
+                "off_route": timeline["progress"]["off_route"],
+                "next_stop": {
+                    "name": next_stop["title"],
+                    "planned_local": (next_stop.get("planned_local") or "")[:5],
+                } if next_stop else False,
+            })
+        return hero, today
 
     @api.model
     def action_driver_transition_trip(self, trip_id, target_action):
@@ -1379,6 +1684,8 @@ class TransportTrip(models.Model):
         trip = self.browse(int(trip_id)).exists()
         if not trip:
             raise UserError("El recorrido seleccionado no existe.")
+        trip.check_access_rights("read")
+        trip.check_access_rule("read")
         user = self.env.user
         is_manager = user.has_group("uta_transport_monitor.group_transport_manager")
         is_owner = (
@@ -1387,13 +1694,23 @@ class TransportTrip(models.Model):
         )
         if not (is_manager or is_owner):
             raise UserError("No tienes permisos para cambiar el estado de este recorrido.")
+        result = {"ok": True}
         if target_action == "start":
+            if not trip._can_start_manually():
+                raise UserError("El recorrido no está disponible para inicio manual.")
             trip.sudo().action_start()
         elif target_action == "complete":
-            trip.sudo().action_complete()
+            action = trip.sudo().action_complete()
+            if isinstance(action, dict):
+                result["action"] = action
         else:
             raise UserError("Acción de recorrido no soportada.")
-        return {"ok": True, "state": trip.state}
+        result["state"] = trip.state
+        return result
+
+    def action_driver_complete(self):
+        self.ensure_one()
+        return self.action_driver_transition_trip(self.id, "complete").get("action", True)
 
     @api.model
     def _get_setup_steps(self, vehicles, routes, position_count):
@@ -1480,7 +1797,9 @@ class TransportTrip(models.Model):
         offline_vehicles = tracked_vehicles.filtered(
             lambda v: v.gps_freshness_state not in ("online", "fresh", "stale")
         )
-        simulated_vehicles = all_vehicles.filtered(lambda v: v.is_simulated)
+        simulated_vehicles = all_vehicles.filtered(
+            lambda v: v.is_simulated or v.last_gps_source == "simulated"
+        )
 
         active_routes = Route.search([("active", "=", True)], order="code asc, name asc")
         stops_total = Stop.search_count([])
@@ -1596,6 +1915,7 @@ class TransportTrip(models.Model):
                 },
             },
             "daily_trends": daily_trends,
+            "can_start_demo": user.has_group("uta_transport_monitor.group_transport_manager"),
             "setup_steps": self._get_setup_steps(
                 all_vehicles, active_routes, total_positions
             ),
@@ -1683,23 +2003,13 @@ class TransportTrip(models.Model):
 
     def get_map_data(self):
         """Return structured GeoJSON and telemetry payload for Leaflet map."""
-        self.ensure_one()
-        ref_polyline = []
-        if self.route_version_id and self.route_version_id.reference_polyline:
-            try:
-                data = json.loads(self.route_version_id.reference_polyline)
-                raw_coords = (
-                    data.get("coordinates")
-                    if isinstance(data, dict)
-                    and data.get("type") == "LineString"
-                    else data
-                )
-                if isinstance(raw_coords, list):
-                    for pt in raw_coords:
-                        if isinstance(pt, (list, tuple)) and len(pt) >= 2:
-                            ref_polyline.append([pt[1], pt[0]])
-            except Exception:
-                ref_polyline = []
+        self._check_live_trip_access()
+        service = self.env["transport.trip.evaluation.service"]
+        params = service._get_evaluation_parameters(self)
+        polyline = service._get_polyline_coordinates(self)
+        position_records = self.position_ids.sorted(key=lambda p: (p.fix_time, p.id))
+        positions = service._get_positions(self, position_records)
+        deviations = service._detect_deviations(positions, polyline, params)
 
         stops_data = []
         for stop in self.stop_visit_ids.sorted(key=lambda s: s.sequence):
@@ -1722,7 +2032,7 @@ class TransportTrip(models.Model):
 
         positions_data = []
         latest_pos = None
-        for pos in self.position_ids.sorted(key=lambda p: (p.fix_time, p.id)):
+        for pos in position_records:
             pt_dict = {
                 "id": pos.id,
                 "latitude": pos.latitude,
@@ -1742,6 +2052,10 @@ class TransportTrip(models.Model):
             "trip_id": self.id,
             "name": self.name,
             "state": self.state,
+            **({
+                "live_simulation_state": self.live_simulation_state,
+                "live_simulation_progress": self.live_simulation_progress,
+            } if self.env.user.has_group(MANAGER_GROUP) else {}),
             "source_type": self.source_type,
             "vehicle_id": self.vehicle_id.id if self.vehicle_id else False,
             "vehicle_name": self.vehicle_id.name if self.vehicle_id else "",
@@ -1763,7 +2077,12 @@ class TransportTrip(models.Model):
                 if self.scheduled_end_utc
                 else ""
             ),
-            "reference_polyline": ref_polyline,
+            "reference_polyline": [[lat, lon] for lon, lat in polyline],
+            "timeline": service._build_live_timeline(self, positions, polyline, params, deviations),
+            "deviation_ranges": [
+                [fields.Datetime.to_string(e["start_time"]), fields.Datetime.to_string(e["end_time"])]
+                for e in deviations
+            ],
             "stops": stops_data,
             "positions": positions_data,
             "position_count": len(positions_data),

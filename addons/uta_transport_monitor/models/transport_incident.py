@@ -15,6 +15,22 @@ MODEL_INCIDENT = "transport.incident"
 MODEL_USERS = "res.users"
 GROUP_MANAGER = "uta_transport_monitor.group_transport_manager"
 GROUP_ANALYST = "uta_transport_monitor.group_transport_analyst"
+GROUP_DRIVER = "uta_transport_monitor.group_transport_driver"
+# Submission identity and time are set only by _submit_justification.
+SUBMISSION_FIELDS = ("justification_submitted_by", "justification_submitted_at")
+DRIVER_REPORT_FIELDS = {
+    "justification_notes",
+    "incident_type",
+    "severity",
+    "description",
+    "evidence_data",
+    "latitude",
+    "longitude",
+    "timestamp_utc",
+    "stop_id",
+    "rule_applied",
+}
+DRIVER_REVIEW_FIELDS = ("reviewed_by", "reviewed_at", "review_notes")
 
 
 class TransportIncident(models.Model):
@@ -196,6 +212,7 @@ class TransportIncident(models.Model):
     def create(self, vals_list):
         """Assign incident sequence only on persisted creation (avoids wasting codes on cancel)."""
         for vals in vals_list:
+            self._check_driver_create(vals)
             if not vals.get("trip_id"):
                 raise UserError(
                     "Debe seleccionar un recorrido asociado para registrar una incidencia."
@@ -225,11 +242,87 @@ class TransportIncident(models.Model):
                 )
         return records
 
+    def write(self, vals):
+        self._check_driver_write(vals)
+        return super().write(vals)
+
+    def _is_restricted_driver(self):
+        """A driver without reviewer roles, acting without elevated rights."""
+        user = self.env.user
+        return (
+            not self.env.su
+            and user.has_group(GROUP_DRIVER)
+            and not (user.has_group(GROUP_MANAGER) or user.has_group(GROUP_ANALYST))
+        )
+
+    def _check_driver_create(self, vals):
+        """Drivers may only report manual, pending, not yet submitted incidents."""
+        if not self._is_restricted_driver():
+            return
+        # Validate the effective values, including context default_* keys.
+        effective = self._add_missing_default_values(dict(vals))
+        if (
+            effective.get("state") != "pending"
+            or effective.get("source") != "manual"
+            or any(effective.get(field) for field in DRIVER_REVIEW_FIELDS + SUBMISSION_FIELDS)
+        ):
+            raise AccessError(
+                "Los conductores solo pueden reportar incidencias manuales pendientes de revisión."
+            )
+
+    def _check_driver_write(self, vals):
+        """Whitelist what a driver may change (RF-29: no self-review, no evidence tampering).
+
+        Drivers may only edit the descriptive fields of their own manual
+        reports while pending and not yet submitted. Submitting a
+        justification goes through _submit_justification; state, review and
+        submission fields and automatic incidents are read-only for them.
+        """
+        if not self._is_restricted_driver():
+            return
+        if set(vals) - DRIVER_REPORT_FIELDS:
+            raise AccessError("No tienes permiso para modificar estos datos de la incidencia.")
+        for incident in self:
+            if (
+                incident.state != "pending"
+                or incident.source != "manual"
+                or incident.justification_submitted_at
+            ):
+                raise AccessError(
+                    "Solo puedes editar tus reportes manuales antes de enviarlos a revisión."
+                )
+
+    def _submit_justification(self, notes):
+        """Record a justification for review under the current user's identity.
+
+        The only path that sets the submission fields: it checks access and
+        ownership, then writes with elevated rights so drivers never write
+        those fields directly. Drivers submit once; reviewers may resubmit.
+        """
+        self.ensure_one()
+        self.check_access_rights("write")
+        self.check_access_rule("write")
+        user = self.env.user
+        if self.state != "pending":
+            raise UserError("Esta incidencia ya no está pendiente de justificación.")
+        if self._is_restricted_driver():
+            if self.driver_user_id != user and self.trip_id.driver_id != user.partner_id:
+                raise AccessError("Solo puedes justificar incidencias de tus propios recorridos.")
+            if self.justification_submitted_at:
+                raise UserError("Esta incidencia ya tiene una justificación enviada.")
+        if not (notes or "").strip():
+            raise UserError("Debe ingresar el texto del descargo antes de enviar.")
+        self.sudo().write({
+            "justification_notes": notes,
+            "justification_submitted_by": user.id,
+            "justification_submitted_at": fields.Datetime.now(),
+        })
+
     def action_open_justify_wizard(self):
         """Open quick modal wizard to submit justification."""
         self.ensure_one()
         return {
-            "name": f"Justificar Incidencia — {self.name}",
+            "name": "Justificar incidencia",
             "type": "ir.actions.act_window",
             "res_model": "transport.incident.justify.wizard",
             "view_mode": "form",
@@ -242,15 +335,16 @@ class TransportIncident(models.Model):
     def action_submit_justification(self):
         """Submit justification notes from driver or operator."""
         self.ensure_one()
-        if not self.justification_notes:
-            raise UserError(
-                "Debe ingresar el texto del descargo antes de enviar."
-            )
-        self.write({
-            "justification_submitted_by": self.env.user.id,
-            "justification_submitted_at": fields.Datetime.now(),
-            "state": "pending",
-        })
+        self._submit_justification(self.justification_notes)
+        return True
+
+    def submit_quick_justification(self, category, notes):
+        """Submit a pending incident for review under the assigned driver's identity."""
+        self.ensure_one()
+        if self.justification_submitted_at:
+            raise UserError("Esta incidencia ya no está pendiente de justificación.")
+        wizard = self.env["transport.incident.justify.wizard"]
+        self._submit_justification(wizard._format_justification(category, notes))
         return True
 
     def action_approve_justification(self):

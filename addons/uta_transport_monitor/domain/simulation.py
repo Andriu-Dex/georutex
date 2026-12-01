@@ -9,7 +9,7 @@ output as simulated.
 from datetime import timedelta
 import math
 
-from .geo import haversine_distance
+from .geo import haversine_distance, is_valid_coordinate
 
 SCENARIO_ON_TIME = "on_time"
 SCENARIO_LATE = "late"
@@ -67,6 +67,32 @@ def _point_at(points, cumulative, distance):
             lat2, lon2 = points[index]
             return lat1 + (lat2 - lat1) * ratio, lon1 + (lon2 - lon1) * ratio, index - 1
     return points[-1][0], points[-1][1], len(points) - 2
+
+
+def truncate_polyline(polyline_lonlat, length_m):
+    """Return the first length_m meters of a line in GeoJSON coordinate order."""
+    if not math.isfinite(length_m) or length_m <= 0:
+        raise ValueError("The requested length must be positive.")
+    points = [(float(point[1]), float(point[0])) for point in polyline_lonlat]
+    if len(points) < 2 or not all(is_valid_coordinate(*point) for point in points):
+        raise ValueError("Expected at least two valid coordinates.")
+    cumulative = _cumulative_distances(points)
+    if not cumulative[-1]:
+        raise ValueError("The line has no length.")
+    if length_m >= cumulative[-1]:
+        return [[lon, lat] for lat, lon in points]
+    lat, lon, segment = _point_at(points, cumulative, length_m)
+    return [[lon, lat] for lat, lon in points[:segment + 1]] + [[lon, lat]]
+
+
+def spaced_stops(polyline_lonlat):
+    """Yield distance, latitude and longitude for the four demo controls."""
+    points = [(lat, lon) for lon, lat in polyline_lonlat]
+    cumulative = _cumulative_distances(points)
+    for index in range(4):
+        distance = cumulative[-1] * index / 3
+        lat, lon, _ = _point_at(points, cumulative, distance)
+        yield distance, lat, lon
 
 
 def _offset(lat, lon, segment, points, meters):
@@ -137,6 +163,9 @@ def build_track(
     scenario,
     rng,
     interval_s=15,
+    *,
+    live_lateness_tolerance_s=None,
+    live_detour_threshold_m=None,
 ):
     """Synthesize a GPS track for one trip.
 
@@ -146,6 +175,8 @@ def build_track(
     :param scheduled_duration_s: planned trip duration in seconds.
     :param scenario: one of ``SCENARIOS``.
     :param rng: ``random.Random`` instance (seeded by the caller for reproducibility).
+    :param live_lateness_tolerance_s: make a late run miss arrival by slowing down.
+    :param live_detour_threshold_m: size a short-route detour for the corridor or stop radius.
     :return: list of dicts with ``latitude``, ``longitude``, ``fix_time``,
         ``speed_kmh`` and ``accuracy``.
     """
@@ -161,7 +192,11 @@ def build_track(
     start_delay_s = rng.uniform(-45, 90)
     pace = rng.uniform(0.97, 1.03)
     if scenario == SCENARIO_LATE:
-        if rng.random() < 0.5:
+        if live_lateness_tolerance_s is not None:
+            start_delay_s = 0
+            margin_s = max(15, scheduled_duration_s * 0.1)
+            pace = 1 + (live_lateness_tolerance_s + margin_s) / scheduled_duration_s
+        elif rng.random() < 0.5:
             start_delay_s = rng.uniform(420, 900)
         else:
             pace = rng.uniform(1.25, 1.5)
@@ -175,12 +210,17 @@ def build_track(
         center = total_m * rng.uniform(0.3, 0.7)
         half = max(total_m * rng.uniform(0.06, 0.1), 250.0)
         detour = (center - half, center + half, rng.uniform(150, 300))
+        if live_detour_threshold_m is not None:
+            detour = (total_m * 0.375, total_m * 0.625, live_detour_threshold_m + 50)
     elif scenario == SCENARIO_MISSED_STOP:
         checkpoints = [s for s in stops if s.get("stop_type") == "checkpoint"] or stops[1:-1]
         if checkpoints:
             target = rng.choice(checkpoints)
             center = _along_distance(points, cumulative, target["lat"], target["lon"])
             detour = (center - 300.0, center + 300.0, rng.uniform(180, 260))
+            if live_detour_threshold_m is not None:
+                half = total_m / 7
+                detour = (center - half, center + half, live_detour_threshold_m + 50)
 
     gap = None
     if scenario == SCENARIO_GPS_LOSS:

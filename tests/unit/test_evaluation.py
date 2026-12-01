@@ -542,3 +542,57 @@ def test_evaluate_trip_compliance_non_compliant_and_cancelled():
     )
     assert res_early["start_punctuality"] == "early"
     assert res_early["arrival_punctuality"] == "early"
+
+
+def test_required_stop_without_evidence_makes_trip_indeterminate():
+    """Regression: a GPS gap over a required stop must not yield 'compliant'."""
+    t0 = datetime(2026, 11, 1, 8, 0, 0)
+    trip_info = {
+        "scheduled_start_utc": t0,
+        "scheduled_end_utc": t0 + timedelta(hours=1),
+        "actual_start_utc": t0,
+        "actual_end_utc": t0 + timedelta(hours=1),
+        "position_count": 50,
+    }
+    params = {"lateness_tolerance_s": 300}
+    stops = [
+        {"status": "on_time", "required": True},
+        {"status": "indeterminate", "required": True},
+    ]
+    res = evaluate_trip_compliance(trip_info, stops, [], [], params)
+    assert res["is_compliant_gross"] is False
+    assert res["compliance_determinable"] is False
+    assert res["integrity_status"] == "completed"
+    assert res["evaluation_summary"].startswith("Indeterminado")
+
+    # A proven failure stays a determinable non-compliance.
+    stops_missed = stops + [{"status": "missed", "required": True}]
+    res_missed = evaluate_trip_compliance(trip_info, stops_missed, [], [], params)
+    assert res_missed["compliance_determinable"] is True
+    assert res_missed["evaluation_summary"].startswith("No conforme")
+
+    # Optional stops without evidence do not block compliance.
+    optional = [{"status": "on_time", "required": True}, {"status": "indeterminate", "required": False}]
+    assert evaluate_trip_compliance(trip_info, optional, [], [], params)["is_compliant_gross"] is True
+
+
+def test_travelled_distance_uses_valid_points_inside_actual_window():
+    """Regression: MT-06 needs the GPS track length; it was never computed."""
+    from odoo.addons.uta_transport_monitor.domain.evaluation import calculate_travelled_distance
+
+    t0 = datetime(2026, 11, 1, 8, 0, 0)
+    pts = [
+        {"latitude": -1.2700 + i * 0.001, "longitude": -78.62, "fix_time": t0 + timedelta(seconds=30 * i),
+         "is_valid": True, "accuracy": 5.0}
+        for i in range(5)
+    ]
+    full = calculate_travelled_distance(pts)
+    assert 440 < full < 450  # 4 steps of ~111 m
+
+    pts[2]["is_valid"] = False
+    pts[3]["accuracy"] = 500.0
+    assert 440 < calculate_travelled_distance(pts) < 450  # skipped points stay on the line
+
+    window = calculate_travelled_distance(pts, t0 + timedelta(seconds=30), t0 + timedelta(seconds=120))
+    assert 330 < window < 336
+    assert calculate_travelled_distance(pts[:1]) is None

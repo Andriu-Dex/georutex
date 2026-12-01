@@ -78,6 +78,15 @@ No trasladar automáticamente a Python puro cualquier fórmula que necesite cont
 - Conservar origen `real` o `simulado`, versión de la ruta y snapshot de tolerancias y parámetros utilizados en cada evaluación; cuando falta evidencia, usar **indeterminado**.
 - Las fórmulas y denominadores oficiales no se redefinen aquí: ver `requirements.md`, sección 8. Las tolerancias configurables están en sección 7.
 - Persistir información suficiente en Odoo para historial y trazabilidad; no realizar escritura directa a la base interna de Traccar.
+- El mapa y la línea de tiempo del recorrido comparten el refresco descrito en RF-21. La línea de tiempo consulta las mismas reglas que la evaluación. La ingesta en vivo notifica los desíos recién confirmados y la evaluación registra las incidencias correspondientes (RF-24 y RF-28).
+- El inicio del conductor consume `transport.trip.get_driver_home_data()` para mostrar su recorrido activo o su primera salida programada desde el inicio del día en Guayaquil. Durante un recorrido activo, el cliente solicita `action_live_refresh()` cada cinco segundos y vuelve a consultar los datos. El progreso y la siguiente parada proceden de `get_live_timeline()` (RF-20/21/23/24).
+- El envío rápido `transport.incident.submit_quick_justification()` valida la asignación del conductor y las reglas de acceso de Odoo. Comparte el formato del asistente y registra el descargo pendiente de revisión (RF-29).
+
+### 4.2. Exportación a Power BI (Alternativa B)
+
+- `models/bi_views.py` recrea en cada instalación/actualización del módulo las vistas de solo lectura del esquema `bi` (`trips`, `evaluations`, `stop_visits`, `incidents`, `routes`, `vehicles`), con la fuente real/simulada y etiquetas en español tomadas de las selecciones de Odoo.
+- El rol `georutex_bi` (`scripts/create_bi_user.sql`) solo tiene `SELECT` sobre `bi`, transacciones de solo lectura y ningún acceso a las tablas de Odoo; su contraseña está en `.env` (`BI_DB_PASSWORD`). PostgreSQL sigue ligado a `127.0.0.1`.
+- Conexión, modelo, medidas DAX y diseño del panel: `docs/powerbi/README.md`.
 
 ## 5. Contrato de pruebas y ejecución
 
@@ -135,7 +144,38 @@ La ejecución de las pruebas y la creación de archivos de configuración son au
 
 Aplicar controles de acceso por roles en backend, validación de datos GPS y geográficos, límites de sincronización, redacción de evidencia personal y protección de secretos. Documentar pruebas y decisiones en los entregables definidos en `requirements.md`, sección 12.3; asociar cada resultado a los requisitos y criterios de la rúbrica (secciones 11, 14, 15).
 
-## 8. Referencias técnicas
+## 8. Despliegue y modelo implementados para la defensa
+
+El receptor público recibe OsmAnd por HTTPS. La API de administración de Traccar permanece privada y Power BI consulta el esquema de lectura por separado.
+
+```mermaid
+flowchart LR
+    A["Teléfono · Traccar Client"] -->|"HTTPS · OsmAnd"| F["Tailscale Funnel"]
+    F -->|"5055 · receptor"| T["Traccar"]
+    O["Odoo 16 · Fleet y GeoRutex"] -->|"API autenticada · 8082 interna"| T
+    O --> P[("PostgreSQL · datos Odoo")]
+    P --> V["Vistas bi.*"]
+    B["Power BI Desktop"] -->|"georutex_bi · lectura local"| V
+```
+
+```mermaid
+erDiagram
+    FLEET_VEHICLE ||--o{ TRANSPORT_TRIP : asignado
+    FLEET_VEHICLE ||--o{ TRANSPORT_VEHICLE_POSITION : registra
+    TRANSPORT_ROUTE ||--o{ TRANSPORT_ROUTE_VERSION : versiona
+    TRANSPORT_ROUTE_VERSION ||--o{ TRANSPORT_ROUTE_STOP : define
+    TRANSPORT_ROUTE_VERSION ||--o{ TRANSPORT_TRIP : referencia
+    TRANSPORT_TRIP o|--o{ TRANSPORT_VEHICLE_POSITION : asocia
+    TRANSPORT_TRIP ||--o{ TRANSPORT_STOP_VISIT : evalua
+    TRANSPORT_ROUTE_STOP ||--o{ TRANSPORT_STOP_VISIT : referencia
+    TRANSPORT_TRIP ||--o{ TRANSPORT_TRIP_EVALUATION : conserva
+    TRANSPORT_TRIP ||--o{ TRANSPORT_INCIDENT : registra
+    TRANSPORT_TRIP_EVALUATION }o--o{ TRANSPORT_INCIDENT : vincula
+```
+
+Los nombres representan modelos Odoo: `fleet.vehicle` y `transport.*`. `transport.notification` entrega avisos mediante referencias al registro de origen. Las vistas `bi.*` son proyecciones de lectura, sin duplicar las entidades de operación.
+
+## 9. Referencias técnicas
 
 - Odoo 16, desarrollo: https://www.odoo.com/documentation/16.0/developer.html
 - Odoo 16, pruebas: https://www.odoo.com/documentation/16.0/developer/reference/backend/testing.html

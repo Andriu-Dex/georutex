@@ -77,16 +77,21 @@ def calculate_mt01_route_compliance(
     :return: Common contract KPI dictionary with gross and adjusted values.
     """
     # Exclude draft, scheduled, cancelled, or insufficient data
-    evaluable = [
+    executed = [
         t for t in trips_eval
+        if t.get("state") not in ("draft", "scheduled", "cancelled")
+    ]
+    # A trip whose required stops lack GPS evidence has no compliance verdict.
+    evaluable = [
+        t for t in executed
         if t.get("integrity_status") in ("completed", "incomplete")
-        and t.get("state") not in ("draft", "scheduled", "cancelled")
+        and t.get("compliance_determinable", True)
     ]
     denom = len(evaluable)
     indet_count = sum(
-        1 for t in trips_eval
+        1 for t in executed
         if t.get("integrity_status") == "insufficient_data"
-        and t.get("state") not in ("draft", "scheduled", "cancelled")
+        or not t.get("compliance_determinable", True)
     )
 
     if denom == 0:
@@ -992,37 +997,23 @@ def calculate_mcs04_incident_detection(
     - case_id: str
     - incident_type: str
     - expected_has_incident: bool
-    - detected_has_incident: bool
+    - detected_has_incident: bool, or None for insufficient evidence
     """
-    total = len(ground_truth_cases)
-    if total == 0:
-        return _format_metric_result(
-            metric_id="MCS-04",
-            name="Porcentaje de Detección Correcta de Incidencias",
-            formula="100 * (VP + VN) / (VP + VN + FP + FN)",
-            unit="%",
-            value=None,
-            numerator=0,
-            denominator=0,
-            sample_size=0,
-            source_type=source_type,
-            period=period,
-            rule_version=rule_version,
-            interpretation="Sin casos de validación etiquetados disponibles.",
-            is_na=True,
-            na_reason="Dataset de validación vacío.",
-        )
-
     vp = 0
     vn = 0
     fp = 0
     fn = 0
     by_type: Dict[str, Dict[str, int]] = {}
+    indeterminate_by_type: Dict[str, int] = {}
 
     for c in ground_truth_cases:
         t = c.get("incident_type", "general")
         if t not in by_type:
             by_type[t] = {"vp": 0, "vn": 0, "fp": 0, "fn": 0}
+
+        if c.get("detected_has_incident") is None:
+            indeterminate_by_type[t] = indeterminate_by_type.get(t, 0) + 1
+            continue
 
         exp = bool(c.get("expected_has_incident"))
         det = bool(c.get("detected_has_incident"))
@@ -1040,46 +1031,42 @@ def calculate_mcs04_incident_detection(
             fn += 1
             by_type[t]["fn"] += 1
 
-    accuracy = ((vp + vn) / total) * 100.0 if total > 0 else 0.0
-    precision = (vp / (vp + fp)) * 100.0 if (vp + fp) > 0 else 0.0
-    recall = (vp / (vp + fn)) * 100.0 if (vp + fn) > 0 else 0.0
-    f1 = (
-        (2 * precision * recall) / (precision + recall)
-        if (precision + recall) > 0
-        else 0.0
-    )
+    def percentage(numerator, denominator):
+        return round(100 * numerator / denominator, 2) if denominator else None
 
-    # Detailed metrics per incident type
+    total = vp + vn + fp + fn
+    accuracy = 100 * (vp + vn) / total if total else None
+    precision = percentage(vp, vp + fp)
+    recall = percentage(vp, vp + fn)
+    indeterminate = sum(indeterminate_by_type.values())
     type_metrics: Dict[str, Any] = {}
     for t_name, counts in by_type.items():
         t_tot = sum(counts.values())
-        t_acc = (
-            ((counts["vp"] + counts["vn"]) / t_tot) * 100.0
-            if t_tot > 0
-            else 0.0
-        )
-        t_prec = (
-            (counts["vp"] / (counts["vp"] + counts["fp"])) * 100.0
-            if (counts["vp"] + counts["fp"]) > 0
-            else 0.0
-        )
-        t_rec = (
-            (counts["vp"] / (counts["vp"] + counts["fn"])) * 100.0
-            if (counts["vp"] + counts["fn"]) > 0
-            else 0.0
-        )
+        positives = counts["vp"] + counts["fn"]
         type_metrics[t_name] = {
             "counts": counts,
-            "accuracy_pct": round(t_acc, 2),
-            "precision_pct": round(t_prec, 2),
-            "recall_pct": round(t_rec, 2),
+            "accuracy_pct": percentage(counts["vp"] + counts["vn"], t_tot),
+            "precision_pct": percentage(counts["vp"], counts["vp"] + counts["fp"]),
+            "recall_pct": percentage(counts["vp"], positives),
+            "prevalence_pct": percentage(positives, t_tot),
+            "indeterminate_count": indeterminate_by_type.get(t_name, 0),
         }
 
+    macro = {}
+    for key in ("accuracy_pct", "precision_pct", "recall_pct"):
+        values = [item[key] for item in type_metrics.values() if item[key] is not None]
+        macro[key] = round(sum(values) / len(values), 2) if values else None
+
     interp = (
-        f"Exactitud del {accuracy:.1f}% sobre {total} casos etiquetados "
-        f"(VP={vp}, VN={vn}, FP={fp}, FN={fn}). Precisión: {precision:.1f}%, "
-        f"Sensibilidad: {recall:.1f}%."
+        f"Exactitud global del {accuracy:.1f}% sobre {total} comparaciones por tipo "
+        f"(VP={vp}, VN={vn}, FP={fp}, FN={fn})."
+        if total else "Sin comparaciones evaluables."
     )
+    interp += f" Comparaciones indeterminadas excluidas: {indeterminate}."
+    if total:
+        precision_display = "N/A" if precision is None else f"{precision:.1f}%"
+        recall_display = "N/A" if recall is None else f"{recall:.1f}%"
+        interp += f" Precisión: {precision_display}. Sensibilidad: {recall_display}."
 
     return _format_metric_result(
         metric_id="MCS-04",
@@ -1094,10 +1081,14 @@ def calculate_mcs04_incident_detection(
         period=period,
         rule_version=rule_version,
         interpretation=interp,
+        na_reason="Sin comparaciones evaluables." if not total else None,
         secondary={
-            "precision_pct": round(precision, 2),
-            "recall_pct": round(recall, 2),
-            "f1_score_pct": round(f1, 2),
+            "aggregation": "micro",
+            "precision_pct": precision,
+            "recall_pct": recall,
+            "f1_score_pct": percentage(2 * vp, 2 * vp + fp + fn),
+            "macro": macro,
+            "indeterminate_count": indeterminate,
             "confusion_matrix": {"vp": vp, "vn": vn, "fp": fp, "fn": fn},
             "by_incident_type": type_metrics,
         },

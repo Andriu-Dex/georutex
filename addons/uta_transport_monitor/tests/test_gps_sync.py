@@ -1,8 +1,16 @@
 """Native Odoo 16 tests for GPS synchronization service."""
 
+from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
+
+from psycopg2.errors import LockNotAvailable
+
+from odoo import fields
 from odoo.exceptions import ValidationError
 from odoo.tests.common import TransactionCase, tagged
+from odoo.addons.uta_transport_monitor.integrations.traccar_client import (
+    TraccarConnectionError,
+)
 
 
 @tagged("post_install", "-at_install", "gps_sync")
@@ -29,6 +37,48 @@ class TestGpsSync(TransactionCase):
             }
         )
         self.sync_service = self.env["transport.gps.sync.service"]
+
+    def test_vehicle_lock_contention_skips_sync_without_consuming_poll(self):
+        cursor = self.env.cr
+        execute = cursor.execute
+
+        def contend_for_vehicle(query, *args, **kwargs):
+            if query == "SELECT id FROM fleet_vehicle WHERE id = %s FOR UPDATE NOWAIT":
+                raise LockNotAvailable("Vehicle locked by another worker")
+            return execute(query, *args, **kwargs)
+
+        with (
+            patch.object(cursor, "execute", side_effect=contend_for_vehicle),
+            patch.object(type(self.sync_service), "_get_traccar_client") as client,
+        ):
+            self.assertEqual(self.sync_service.sync_vehicle_positions(self.vehicle, live_poll=True), 0)
+            client.assert_not_called()
+        self.assertFalse(self.vehicle.last_live_sync_at)
+        self.assertFalse(self.vehicle.position_ids)
+
+    def test_live_poll_reopens_at_four_seconds_and_keeps_delayed_simulation_window(self):
+        now = datetime(2026, 11, 25, 14)
+        self.vehicle.last_live_sync_at = now
+        simulation_start = now - timedelta(minutes=30)
+        with (
+            patch.object(fields.Datetime, "now", return_value=now + timedelta(seconds=3)) as clock,
+            patch.object(type(self.sync_service), "_get_traccar_client") as client,
+        ):
+            client.return_value.get_positions.return_value = []
+            self.assertEqual(self.sync_service.sync_vehicle_positions(self.vehicle, live_poll=True), 0)
+            client.assert_not_called()
+            self.assertEqual(self.vehicle.last_live_sync_at, now)
+
+            clock.return_value = now + timedelta(seconds=4)
+            self.assertEqual(self.sync_service.sync_vehicle_positions(
+                self.vehicle, live_poll=True, simulation_start=simulation_start,
+            ), 0)
+            client.return_value.get_positions.assert_called_once_with(
+                device_id=self.vehicle.traccar_device_id,
+                from_time="2026-11-25T13:30:00Z",
+                to_time="2026-11-25T14:01:04Z",
+            )
+            self.assertEqual(self.vehicle.last_live_sync_at, clock.return_value)
 
     def test_sync_idempotency_and_telemetry_update(self):
         """Verify idempotency and speed in km/h."""
@@ -192,11 +242,43 @@ class TestGpsSync(TransactionCase):
         self.vehicle._compute_gps_status()
         self.assertEqual(self.vehicle.gps_connection_status, "waiting")
 
+    def _generate_id(self, vehicle, mock_client):
+        with patch.object(
+            type(self.sync_service), "_get_traccar_client", return_value=mock_client
+        ):
+            vehicle.action_generate_secure_unique_id()
+
     def test_generate_secure_unique_id(self):
         """Test unique ID generation with 128 bits of entropy (RF-08)."""
-        self.vehicle.action_generate_secure_unique_id()
+        mock_client = MagicMock()
+        self._generate_id(self.vehicle, mock_client)
         self.assertTrue(self.vehicle.traccar_unique_id.startswith("GRX-"))
         self.assertEqual(len(self.vehicle.traccar_unique_id), 36)
+        # An already linked device is rebound to the new identifier.
+        mock_client.update_device.assert_called_once_with(
+            99, self.vehicle.name, self.vehicle.traccar_unique_id
+        )
+        mock_client.create_device.assert_not_called()
+
+    def test_generate_id_registers_new_traccar_device(self):
+        """Without a linked device, Traccar gets a new one so positions are accepted."""
+        self.vehicle.traccar_device_id = False
+        mock_client = MagicMock()
+        mock_client.create_device.return_value = {"id": 321}
+        self._generate_id(self.vehicle, mock_client)
+        mock_client.create_device.assert_called_once_with(
+            self.vehicle.name, self.vehicle.traccar_unique_id
+        )
+        self.assertEqual(self.vehicle.traccar_device_id, 321)
+
+    def test_generate_id_survives_traccar_outage(self):
+        """A Traccar outage must not block identifier generation."""
+        self.vehicle.traccar_device_id = False
+        mock_client = MagicMock()
+        mock_client.create_device.side_effect = TraccarConnectionError("down")
+        self._generate_id(self.vehicle, mock_client)
+        self.assertTrue(self.vehicle.traccar_unique_id.startswith("GRX-"))
+        self.assertFalse(self.vehicle.traccar_device_id)
 
     def test_traccar_device_uniqueness_constraint(self):
         """RF-08: No two active vehicles can share Traccar device bindings."""

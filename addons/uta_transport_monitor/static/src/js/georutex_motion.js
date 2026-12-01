@@ -75,10 +75,10 @@ export function animateGeorutexCounters(rootEl, selector = "[data-grx-counter]")
     const tweens = [];
     rootEl.querySelectorAll(selector).forEach((el) => {
         const raw = (el.textContent || "").trim();
-        const match = raw.match(/^(\d+(?:\.\d+)?)(.*)$/);
+        const match = /^\d+(?:\.\d+)?/.exec(raw);
         if (!match) return;
-        const target = parseFloat(match[1]);
-        const suffix = match[2] || "";
+        const target = Number.parseFloat(match[0]);
+        const suffix = raw.slice(match[0].length);
         if (!Number.isFinite(target) || target === 0) return;
 
         const decimals = match[1].includes(".") ? match[1].split(".")[1].length : 0;

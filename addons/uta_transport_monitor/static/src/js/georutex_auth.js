@@ -763,7 +763,7 @@
         // Server-synced resend cooldown timer
         const resendBtn = document.getElementById("grxResendBtn");
         if (resendBtn) {
-            let remaining = parseInt(resendBtn.dataset.cooldown || "0", 10);
+            let remaining = Number.parseInt(resendBtn.dataset.cooldown || "0", 10);
             const labelEl = resendBtn.querySelector(".grx-resend-label");
             const renderCooldown = function () {
                 if (remaining > 0) {
@@ -792,7 +792,7 @@
     function readSavedSceneIdx() {
         try {
             const raw = window.sessionStorage.getItem(SCENE_STORAGE_KEY);
-            const idx = parseInt(raw || "0", 10);
+            const idx = Number.parseInt(raw || "0", 10);
             return idx >= 0 && idx < SCENE_THEMES.length ? idx : 0;
         } catch (_err) {
             return 0;

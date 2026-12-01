@@ -7,18 +7,31 @@ engine, so every KPI is computed rather than written.
 """
 
 from datetime import datetime, timedelta, timezone
+import json
+import logging
 import random
 import zoneinfo
 
-from odoo import api, models
+from psycopg2.errors import LockNotAvailable
+
+from odoo import api, fields, models
 from odoo.exceptions import UserError
 
-from ..domain.simulation import build_track, pick_scenario
+from ..domain.simulation import (
+    SCENARIO_LATE, SCENARIO_MISSED_STOP, SCENARIO_ON_TIME, build_track, pick_scenario,
+    spaced_stops, truncate_polyline,
+)
+from ..integrations import osmand_sender
+from ..integrations.traccar_client import TraccarError
+from .trip_service import AUTO_FINISH_MIN_DURATION
 
 LOCAL_TZ = zoneinfo.ZoneInfo("America/Guayaquil")
 SERVICE_START_HOUR = 6
 SERVICE_END_HOUR = 20
 TURNAROUND = timedelta(minutes=15)
+DEMO_BATCH = "DEMO"
+DEMO_SPEED_MPS = 25 / 3.6
+_logger = logging.getLogger(__name__)
 
 
 class TransportTripSimulationService(models.AbstractModel):
@@ -114,16 +127,7 @@ class TransportTripSimulationService(models.AbstractModel):
         })
         trip.action_schedule()
 
-        polyline = self.env["transport.trip.evaluation.service"]._get_polyline_coordinates(trip)
-        stops = [
-            {
-                "lat": stop.latitude,
-                "lon": stop.longitude,
-                "offset_s": stop.planned_offset_seconds,
-                "stop_type": stop.stop_type,
-            }
-            for stop in version.stop_ids
-        ]
+        polyline, stops = self._track_inputs(trip)
         track = build_track(
             polyline,
             stops,
@@ -155,12 +159,249 @@ class TransportTripSimulationService(models.AbstractModel):
             force_target_trip=True,
         )
         trip.action_start()
-        trip.action_complete()
+        trip._complete_trip()
         # Lifecycle actions stamp "now" as manual declarations; a simulated
         # historical trip has no manual declaration.
         trip.write({"manual_start_utc": False, "manual_end_utc": False})
         self.env["transport.trip.evaluation.service"].evaluate_trip(trip)
         return trip
+
+    def _track_inputs(self, trip):
+        polyline = self.env["transport.trip.evaluation.service"]._get_polyline_coordinates(trip)
+        stops = [
+            {
+                "lat": stop.latitude,
+                "lon": stop.longitude,
+                "offset_s": stop.planned_offset_seconds,
+                "stop_type": stop.stop_type,
+            }
+            for stop in trip.route_version_id.stop_ids
+        ]
+        return polyline, stops
+
+    def _recent_real_gps_domain(self):
+        return [
+            ("source", "=", "real"),
+            ("is_valid", "=", True),
+            ("fix_time", ">=", fields.Datetime.now() - timedelta(minutes=5)),
+        ]
+
+    def _get_or_create_demo_version(self, base_route, length_km):
+        base = base_route.current_version_id
+        if (
+            not base_route.active or base.state != "approved"
+            or base.route_id != base_route or base.demo_base_version_id
+        ):
+            raise UserError("Selecciona una ruta base con una versión vigente aprobada.")
+        if not 1 <= length_km <= 5:
+            raise UserError("La longitud de la demostración debe estar entre 1 y 5 km.")
+        Version = self.env["transport.route.version"]
+        existing = Version.search([
+            ("demo_base_version_id", "=", base.id),
+            ("demo_length_km", "=", length_km),
+            ("state", "=", "approved"),
+        ], limit=1)
+        if existing:
+            return existing
+
+        try:
+            data = json.loads(base.reference_polyline or "null")
+            coordinates = data["coordinates"] if isinstance(data, dict) else data
+            polyline = truncate_polyline(coordinates, length_km * 1000)
+        except (ValueError, TypeError, KeyError, IndexError, OverflowError) as exc:
+            raise UserError("La ruta base debe tener un trazado de referencia válido.") from exc
+
+        controls = list(spaced_stops(polyline))
+        distance_m = controls[-1][0]
+        if distance_m < 1000 - 0.01:
+            raise UserError("El trazado de la ruta base debe tener al menos 1 km.")
+        code = f"DEMO-{base_route.code}"
+        Route = self.env["transport.route"]
+        route = Route.with_context(active_test=False).search([("code", "=", code)], limit=1)
+        if route and any(not version.demo_base_version_id for version in route.version_ids):
+            raise UserError(f"El código {code} ya pertenece a una ruta ajena a la demostración.")
+        if not route:
+            route = Route.create({
+                "code": code,
+                "name": f"Demostración · {base_route.name}",
+                "origin_name": "Inicio demo",
+                "destination_name": "Fin demo",
+                "direction": base_route.direction,
+            })
+        stop_names = ("Inicio demo", "Control 1", "Control 2", "Fin demo")
+        stop_types = ("origin", "checkpoint", "checkpoint", "destination")
+        version = Version.create({
+            "route_id": route.id,
+            "version_number": max(route.version_ids.mapped("version_number"), default=0) + 1,
+            "demo_base_version_id": base.id,
+            "demo_length_km": length_km,
+            "reference_polyline": json.dumps({"type": "LineString", "coordinates": polyline}),
+            "estimated_distance_m": distance_m,
+            **{name: base[name] for name in (
+                "stop_radius_m", "route_corridor_m", "lateness_tolerance_s",
+                "geo_accuracy_max_m", "gps_gap_threshold_s",
+                "minimum_consecutive_deviation_points", "minimum_deviation_duration_s",
+            )},
+            "stop_ids": [(0, 0, {
+                "name": name,
+                "stop_type": stop_type,
+                "sequence": index * 10,
+                "latitude": lat,
+                "longitude": lon,
+                "radius_m": base.stop_radius_m,
+                "planned_offset_seconds": round(distance / DEMO_SPEED_MPS),
+                "required": True,
+            }) for index, ((distance, lat, lon), name, stop_type) in enumerate(
+                zip(controls, stop_names, stop_types), start=1
+            )],
+        })
+        version.action_approve()
+        return version
+
+    def _start_demo(self, vehicle, base_route, length_km, scenario):
+        if not vehicle.active or not vehicle.traccar_unique_id:
+            raise UserError("Selecciona un vehículo activo con identificador de Traccar.")
+        version = self._get_or_create_demo_version(base_route, length_km)
+        driver = vehicle.driver_id
+        driver_user = self.env["res.users"].search([
+            ("partner_id", "=", driver.id),
+        ], limit=1)
+        trip = self.env["transport.trip"].create({
+            "vehicle_id": vehicle.id,
+            "driver_id": driver.id,
+            "driver_user_id": driver_user.id,
+            "route_id": version.route_id.id,
+            "route_version_id": version.id,
+            "scheduled_start_utc": fields.Datetime.now() + timedelta(seconds=30),
+            "source_type": "simulated",
+            "simulation_batch": DEMO_BATCH,
+            "notes": "Demostración automática",
+        })
+        trip.action_schedule()
+        self._start_live_simulation(trip, scenario=scenario)
+        return trip
+
+    def _start_live_simulation(self, trip, scenario=SCENARIO_ON_TIME):
+        vehicle = trip.vehicle_id
+        sync = self.env["transport.gps.sync.service"]
+        if not sync._lock_vehicle(vehicle):
+            raise UserError("El vehículo se está sincronizando. Inténtalo de nuevo.")
+        if trip.state != "scheduled" or trip.source_type != "simulated":
+            raise UserError(
+                "La simulación en vivo solo aplica a recorridos programados como «Simulado»."
+            )
+        if not vehicle.traccar_unique_id:
+            raise UserError("El vehículo debe tener un identificador único de Traccar.")
+        if not vehicle.traccar_device_id:
+            # Traccar rejects frames from unknown devices.
+            vehicle.sudo()._register_traccar_device()
+            if not vehicle.traccar_device_id:
+                raise UserError(
+                    "El vehículo no está registrado en el servidor GPS y no se pudo "
+                    "registrar ahora. Revise la conexión con Traccar e intente de nuevo."
+                )
+        if trip.search_count([
+            ("vehicle_id", "=", vehicle.id),
+            "|", ("live_simulation_state", "=", "running"), ("state", "=", "in_progress"),
+        ]):
+            raise UserError("El vehículo ya tiene un recorrido en curso o una simulación activa.")
+
+        now = fields.Datetime.now()
+        if self.env["transport.vehicle.position"].sudo().search_count([
+            ("vehicle_id", "=", vehicle.id),
+        ] + self._recent_real_gps_domain()):
+            raise UserError("El vehículo recibió GPS real en los últimos 5 minutos.")
+
+        start = now + timedelta(seconds=30)
+        duration = trip.scheduled_duration_s
+        polyline, stops = self._track_inputs(trip)
+        if len(polyline) < 2:
+            raise UserError("La ruta debe tener un trazado de referencia para simularla.")
+        lateness_tolerance = None
+        if scenario == SCENARIO_LATE:
+            params = self.env["transport.trip.evaluation.service"]._get_evaluation_parameters(trip)
+            lateness_tolerance = params.get("lateness_tolerance_s", 300)
+        detour_threshold = None
+        if trip.simulation_batch == DEMO_BATCH:
+            detour_threshold = (
+                trip.stop_radius_m if scenario == SCENARIO_MISSED_STOP else trip.route_corridor_m
+            )
+        track = build_track(
+            polyline, stops, start, duration, scenario, random.Random(trip.id),
+            interval_s=5,
+            live_lateness_tolerance_s=lateness_tolerance,
+            live_detour_threshold_m=detour_threshold,
+        )
+        if len(track) < 2:
+            raise UserError("La ruta debe permitir generar al menos dos posiciones GPS.")
+        # Remove the scenario's random start delay. Use the actual geofence
+        # centers at both ends, even if the reference line ends elsewhere.
+        first_fix = track[0]["fix_time"]
+        for point in track:
+            point["offset_s"] = int((point.pop("fix_time") - first_fix).total_seconds())
+        for point, stop_type in ((track[0], "origin"), (track[-1], "destination")):
+            stop = next(stop for stop in stops if stop["stop_type"] == stop_type)
+            point.update(latitude=stop["lat"], longitude=stop["lon"], accuracy=0.0)
+        track[-1]["offset_s"] = max(
+            track[-1]["offset_s"], int(AUTO_FINISH_MIN_DURATION.total_seconds()),
+        )
+        trip.write({
+            "scheduled_start_utc": start,
+            "scheduled_end_utc": start + timedelta(seconds=duration),
+            "live_simulation_state": "running",
+            "live_simulation_track": json.dumps(track),
+            "live_simulation_started_at": start,
+            "live_simulation_sent": 0,
+        })
+        trip._generate_scheduled_stop_visits()
+        return True
+
+    def _advance_live_simulation(self, trip):
+        vehicle = trip.vehicle_id
+        if not self.env["transport.gps.sync.service"]._lock_vehicle(vehicle):
+            return
+        # Lock the cursor row before external I/O so a stale concurrent
+        # transaction cannot resend positions using an older counter.
+        try:
+            with self.env.cr.savepoint():
+                self.env.cr.execute(
+                    "SELECT id FROM transport_trip WHERE id = %s FOR UPDATE NOWAIT",
+                    [trip.id],
+                )
+        except LockNotAvailable:
+            return
+        if trip.live_simulation_state != "running":
+            return
+        if trip.source_type != "simulated" or trip.state not in (
+            "scheduled", "in_progress", "completed",
+        ):
+            trip.live_simulation_state = "stopped"
+            return
+
+        now = fields.Datetime.now()
+        track = json.loads(trip.live_simulation_track)
+        sent = trip.live_simulation_sent
+        unique_id = vehicle.traccar_unique_id or ""
+        for point in track[sent:sent + 30]:
+            due = trip.live_simulation_started_at + timedelta(seconds=point["offset_s"])
+            if due > now:
+                break
+            try:
+                osmand_sender.send_position(
+                    unique_id, latitude=point["latitude"], longitude=point["longitude"],
+                    timestamp=int(due.replace(tzinfo=timezone.utc).timestamp()),
+                    speed=point["speed_kmh"] / 1.852, accuracy=point["accuracy"],
+                    bearing=point.get("bearing"),
+                )
+            except TraccarError:
+                masked_id = "***" + unique_id[-4:] if len(unique_id) > 4 else "***"
+                _logger.warning("OsmAnd send failed for device %s on trip %s.", masked_id, trip.id)
+                break
+            sent += 1
+        if sent == len(track):
+            trip.write({"live_simulation_sent": sent, "live_simulation_state": "done"})
+        elif sent != trip.live_simulation_sent:
+            trip.live_simulation_sent = sent
 
     @api.model
     def purge(self, batch=None):
@@ -170,10 +411,25 @@ class TransportTripSimulationService(models.AbstractModel):
         if batch:
             domain.append(("simulation_batch", "=", batch))
         trips = self.env["transport.trip"].sudo().search(domain)
+        return self._delete_simulated_trips(trips)
+
+    def _cleanup_demo(self):
+        trips = self.env["transport.trip"].search([
+            ("source_type", "=", "simulated"),
+            ("simulation_batch", "=", DEMO_BATCH),
+            ("live_simulation_state", "!=", "running"),
+        ])
+        sync = self.env["transport.gps.sync.service"]
+        for vehicle in trips.vehicle_id.sorted("id"):
+            if not sync._lock_vehicle(vehicle):
+                raise UserError("Hay un vehículo sincronizándose. Vuelve a intentar la limpieza.")
+        return self._delete_simulated_trips(trips)
+
+    def _delete_simulated_trips(self, trips):
         count = len(trips)
-        self.env["transport.incident"].sudo().search([("trip_id", "in", trips.ids)]).unlink()
-        self.env["transport.trip.evaluation"].sudo().search([("trip_id", "in", trips.ids)]).unlink()
-        self.env["transport.vehicle.position"].sudo().search([("trip_id", "in", trips.ids)]).unlink()
+        trips.incident_ids.unlink()
+        trips.evaluation_ids.unlink()
+        trips.position_ids.unlink()
         trips.mapped("stop_visit_ids").unlink()
         trips.unlink()
         return count

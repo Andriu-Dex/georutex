@@ -100,6 +100,13 @@ class TransportTripEvaluation(models.Model):
         readonly=True,
         help="Evaluación matemática estricta antes de justificaciones.",
     )
+    compliance_determinable = fields.Boolean(
+        string="Cumplimiento determinable",
+        default=True,
+        readonly=True,
+        help="Falso cuando un control obligatorio no tiene evidencia GPS: "
+        "el recorrido se excluye del cumplimiento (MT-01) como indeterminado.",
+    )
     is_compliant_adjusted = fields.Boolean(
         string="Conforme ajustado (con justificaciones)",
         readonly=True,

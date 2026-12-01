@@ -301,11 +301,15 @@ Implementar un sistema de monitoreo y evaluación de rutas de transporte univers
 
 **Origen:** [DISEÑO] para hacer medibles [OFICIAL], Actividades 5–7.
 
+**Inicio y cierre automáticos [DISEÑO]:** una muestra válida dentro de la geocerca de origen puede iniciar el recorrido desde 30 minutos antes de la hora programada hasta su fin programado. En el inicio automático, la presencia en origen sustituye el criterio de salida descrito arriba. La llegada válida a destino cierra el recorrido tras al menos 60 segundos en curso. Ambas transiciones conservan el `fixTime` y la evidencia `gps_geofence`.
+
 #### RF-21 [P1] — Actualización automática y refresco manual
 
 **Función:** aplicar un `ir.cron` de sincronización y un botón «Sincronizar ahora», sujetos a permisos.  
 **Aceptación:** un punto que llega a Traccar aparece en Odoo tras el ciclo de sincronización; el usuario ve última actualización; el cron no bloquea innecesariamente la interfaz ni crea duplicados.  
 **Origen:** [DISEÑO] derivado de [OFICIAL], Actividades 3/8.
+
+**Frecuencia [DISEÑO]:** el mapa del recorrido en curso solicita GPS cada 5 segundos, con un mínimo de 4 segundos entre intentos de refresco en vivo por vehículo. El cron sincroniza cada minuto.
 
 ### 3.4. Incumplimientos, incidencias y explicación
 
@@ -352,6 +356,8 @@ Implementar un sistema de monitoreo y evaluación de rutas de transporte univers
 **Origen:** [OFICIAL], Actividad 6.
 
 #### RF-29 [P1] — Revisar y justificar incidencias sin borrarlas
+
+**Aviso al cierre [DISEÑO]:** si la evaluación de cierre deja incidencias automáticas pendientes de justificar, el conductor recibe un aviso que enlaza al recorrido. El cierre manual abre la lista filtrada de incidencias que requieren justificación.
 
 **Función:** administrador puede aprobar/rechazar una justificación con motivo, adjunto opcional y fecha. El evento automático permanece auditable.  
 **Aceptación:** un desvío por vía cerrada sigue existiendo, pero queda marcado como justificado; las métricas separan desvíos totales de no justificados; un conductor no puede autoaprobarse.  
@@ -730,6 +736,21 @@ Los siguientes nombres son **los únicos identificadores técnicos autorizados**
 **Ubicación y precedencia:** los valores de reglas de evaluación viven en **la base de datos de Odoo**, con esta resolución para una evaluación nueva: **valor específico de parada (solo `stop_radius_m` y política temporal cuando aplique) → versión aprobada de ruta → predeterminado del sistema Odoo**. Los ajustes técnicos `sync_interval_s`, `sync_overlap_s` y sus credenciales se administran en configuración operativa segura; los dos primeros pueden estar en la base de datos del sistema, pero no se mezclan con reglas de evaluación. Cada evaluación almacena `parameter_snapshot_json`, ID de versión de ruta, versión de algoritmo, fuente, ventana y huella de entrada. Al reevaluar, se genera una revisión auditable; no se reescriben resultados previos.
 
 **Condición:** los números son objetivos iniciales calibrables, no valores ordenados por el docente. Rechazar tolerancias/radios negativos o nulos cuando no tengan sentido físico. Documentar equipo, escenario de caminata/vehículo, precisión y criterio usado para calibración; no adaptar umbrales retroactivamente con el único fin de favorecer los resultados.
+
+#### Justificación de tolerancias para la Actividad 6
+
+Consulta de las nueve versiones aprobadas el 1 de diciembre de 2026: todas comparten las siete configuraciones de ruta de esta tabla. Los tiempos de automatización corresponden a RF-17/RF-18 y deben evaluarse junto con la evidencia GPS.
+
+| Regla | Valor en uso | Justificación operativa |
+|---|---:|---|
+| Radio de parada | 30 m | Admite diferencias entre el punto de control y el acceso vehicular. Un radio mayor puede confundir calles paralelas. |
+| Semiancho del corredor | 40 m | Admite desplazamiento entre carriles y pequeños errores de posición. El ancho se mide desde la polilínea. |
+| Retraso | 300 s | Tolera variación operativa moderada. Un retraso de exactamente 5 min entra en tolerancia y 8 min la supera. |
+| Corte GPS | 180 s | Separa una interrupción sostenida de un retraso breve de telemetría. Los controles sin evidencia pueden quedar indeterminados. |
+| Precisión máxima reportada | 100 m | Descarta lecturas demasiado imprecisas para decidir cercanía. Una lectura admisible aún debe pasar la regla geométrica. |
+| Confirmación de desvío | 2 puntos, duración 10 s | Exige persistencia temporal y espacial para reducir avisos por un salto aislado. |
+| Inicio automático | Desde 30 min antes hasta el fin programado | Admite salida anticipada dentro de la ventana de su asignación. |
+| Cierre automático | Desde 60 s en curso | Evita cierres casi instantáneos cerca del inicio. Requiere punto válido en destino. |
 
 ### 7.2. Normalización de tiempos
 

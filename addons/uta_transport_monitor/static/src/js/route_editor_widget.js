@@ -85,8 +85,8 @@ export class RouteEditorWidget extends Component {
         // Map click handler for adding stops
         this.map.on("click", (e) => {
             if (this.state.isDraft && this.state.addMode && !this.state.loading) {
-                const lat = parseFloat(e.latlng.lat.toFixed(6));
-                const lon = parseFloat(e.latlng.lng.toFixed(6));
+                const lat = Number.parseFloat(e.latlng.lat.toFixed(6));
+                const lon = Number.parseFloat(e.latlng.lng.toFixed(6));
                 void this.addNewStopAtCoordinates(lat, lon);
             }
         });
@@ -322,8 +322,8 @@ export class RouteEditorWidget extends Component {
                         id: stop.id,
                         name: stop.name,
                         stop_type: stop.stop_type,
-                        latitude: parseFloat(newLat.toFixed(6)),
-                        longitude: parseFloat(newLon.toFixed(6)),
+                        latitude: Number.parseFloat(newLat.toFixed(6)),
+                        longitude: Number.parseFloat(newLon.toFixed(6)),
                         radius_m: stop.radius_m,
                         planned_offset_seconds: stop.planned_offset_seconds,
                         required: stop.required,
@@ -546,10 +546,10 @@ export class RouteEditorWidget extends Component {
                         id: s.id || false,
                         name: s.name,
                         stop_type: s.stop_type,
-                        latitude: parseFloat(s.latitude),
-                        longitude: parseFloat(s.longitude),
-                        radius_m: parseFloat(s.radius_m),
-                        planned_offset_seconds: parseInt(s.planned_offset_seconds),
+                        latitude: Number.parseFloat(s.latitude),
+                        longitude: Number.parseFloat(s.longitude),
+                        radius_m: Number.parseFloat(s.radius_m),
+                        planned_offset_seconds: Number.parseInt(s.planned_offset_seconds),
                         required: !!s.required,
                     },
                 ]

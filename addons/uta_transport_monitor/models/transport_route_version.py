@@ -63,6 +63,8 @@ class TransportRouteVersion(models.Model):
         string="Trazado de referencia",
         help="Trazado de referencia de la ruta. Se genera con «Calcular trazado vial».",
     )
+    demo_base_version_id = fields.Many2one("transport.route.version", copy=False, index=True)
+    demo_length_km = fields.Float(copy=False)
     estimated_distance_m = fields.Float(
         string="Distancia programada (m)",
         digits=(10, 2),
@@ -230,6 +232,8 @@ class TransportRouteVersion(models.Model):
             or self.env.context.get("import_compat")
         )
         critical_fields = {
+            "demo_base_version_id",
+            "demo_length_km",
             "reference_polyline",
             "stop_radius_m",
             "route_corridor_m",

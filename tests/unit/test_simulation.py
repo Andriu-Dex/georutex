@@ -1,10 +1,13 @@
 """Unit tests for simulated GPS track synthesis in domain.simulation."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 import random
 
 import pytest
 from odoo.addons.uta_transport_monitor.domain import geo, simulation
+from odoo.addons.uta_transport_monitor.domain.evaluation import (
+    detect_route_deviations, evaluate_stop_visits,
+)
 
 # Straight north-south line of ~4.4 km near Ambato, GeoJSON [lon, lat].
 POLYLINE = [[-78.6200, -1.2700 + i * 0.004] for i in range(11)]
@@ -71,7 +74,10 @@ def test_stops_between_sparse_vertices_are_still_visited():
 
 @pytest.mark.unit
 def test_build_track_is_reproducible_with_same_seed():
-    assert _track(simulation.SCENARIO_LATE, 3) == _track(simulation.SCENARIO_LATE, 3)
+    first = _track(simulation.SCENARIO_LATE, 3)
+    second = _track(simulation.SCENARIO_LATE, 3)
+    assert first == second
+    assert first != _track(simulation.SCENARIO_LATE, 4)
 
 
 @pytest.mark.unit
@@ -124,3 +130,55 @@ def test_pick_scenario_respects_mix():
     rng = random.Random(1)
     picks = {simulation.pick_scenario(rng, {"late": 1.0}) for _ in range(20)}
     assert picks == {"late"}
+
+
+@pytest.mark.unit
+def test_truncate_polyline_interpolates_in_geojson_order():
+    cut = simulation.truncate_polyline(POLYLINE, 2000)
+    assert cut[:-1] == POLYLINE[:5]
+    assert cut[-1][0] == POLYLINE[0][0]
+    assert POLYLINE[4][1] < cut[-1][1] < POLYLINE[5][1]
+    assert geo.calculate_polyline_distance(cut, is_geojson=True) == pytest.approx(2000)
+    assert simulation.truncate_polyline(POLYLINE, 6000) == POLYLINE
+    with pytest.raises(ValueError):
+        simulation.truncate_polyline(POLYLINE, 0)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("seed", [0, 3, 7])
+def test_live_demo_scenarios_on_two_kilometers(seed):
+    line = simulation.truncate_polyline(POLYLINE, 2000)
+    types = ("origin", "checkpoint", "checkpoint", "destination")
+    stops = [
+        {"lat": lat, "lon": lon, "offset_s": round(distance * 3.6 / 25), "stop_type": kind}
+        for (distance, lat, lon), kind in zip(simulation.spaced_stops(line), types)
+    ]
+    duration = stops[-1]["offset_s"]
+
+    def track(scenario, **options):
+        return simulation.build_track(
+            line, stops, START, duration, scenario, random.Random(seed), interval_s=5, **options,
+        )
+
+    late = track("late", live_lateness_tolerance_s=300)
+    assert late[0]["fix_time"] == START
+    destination = stops[-1]
+    first_arrival = next(
+        point["fix_time"] for point in late
+        if geo.haversine_distance(
+            point["latitude"], point["longitude"], destination["lat"], destination["lon"]
+        ) <= 30
+    )
+    assert first_arrival > START + timedelta(seconds=duration + 300)
+
+    deviation = track("deviation", live_detour_threshold_m=120)
+    assert detect_route_deviations(deviation, line, corridor_m=120)
+    missed = track("missed_stop", live_detour_threshold_m=30)
+    evaluated = evaluate_stop_visits([
+        {
+            "latitude": stop["lat"], "longitude": stop["lon"], "stop_type": stop["stop_type"],
+            "scheduled_at_utc": START + timedelta(seconds=stop["offset_s"]), "radius_m": 30,
+        }
+        for stop in stops
+    ], missed)
+    assert [stop["status"] for stop in evaluated[1:3]].count("missed") == 1

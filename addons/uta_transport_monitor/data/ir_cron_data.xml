@@ -6,7 +6,7 @@
             <field name="model_id" ref="model_transport_gps_sync_service"/>
             <field name="state">code</field>
             <field name="code">model.sync_all_vehicles()</field>
-            <field name="interval_number">5</field>
+            <field name="interval_number">1</field>
             <field name="interval_type">minutes</field>
             <field name="numbercall">-1</field>
             <field name="doall" eval="False"/>

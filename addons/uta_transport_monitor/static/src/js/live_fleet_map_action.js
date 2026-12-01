@@ -83,7 +83,7 @@ export class LiveFleetMapAction extends Component {
             if (this.state.autoRefresh) {
                 void this.loadFleetData(false);
             }
-        }, 30000);
+        }, 5000);
     }
 
     stopAutoRefresh() {

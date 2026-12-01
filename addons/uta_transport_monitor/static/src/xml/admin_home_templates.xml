@@ -37,8 +37,14 @@
                                 aria-label="Actualizar panel">
                             <i t-attf-class="fa fa-repeat #{state.isLoading ? 'fa-spin' : ''}" aria-hidden="true"/>
                         </button>
-                        <button type="button"
+                        <button t-if="state.canStartDemo" type="button"
                                 class="grx-btn grx-btn--primary"
+                                t-on-click="() => this.openDemo()">
+                            <i class="fa fa-play" aria-hidden="true"/>
+                            <span>Iniciar demostración</span>
+                        </button>
+                        <button type="button"
+                                class="grx-btn"
                                 t-on-click="() => this.openNewTrip()">
                             <i class="fa fa-plus" aria-hidden="true"/>
                             <span>Nuevo recorrido</span>
@@ -252,6 +258,7 @@
                                         <div class="grx-item-text">
                                             <div class="grx-item-title"><t t-esc="v.name"/></div>
                                             <div class="grx-item-sub">
+                                                <span t-if="v.is_simulated" class="grx-pill is-amber">Simulado</span>
                                                 <span class="grx-mono"><t t-esc="v.license_plate || 'S/P'"/></span> · <t t-esc="v.driver_name"/>
                                             </div>
                                         </div>

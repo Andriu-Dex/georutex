@@ -62,6 +62,18 @@ def test_mt01_route_compliance_normal_and_empty():
     assert res["secondary"]["justified_count"] == 1
     assert res["secondary"]["indeterminate_count"] == 1
 
+    # A completed trip whose required stops lack evidence has no verdict.
+    trips.append({
+        "integrity_status": "completed",
+        "state": "completed",
+        "compliance_determinable": False,
+        "is_compliant_gross": False,
+        "is_compliant_adjusted": False,
+    })
+    res_undetermined = calculate_mt01_route_compliance(trips)
+    assert res_undetermined["denominator"] == 10
+    assert res_undetermined["secondary"]["indeterminate_count"] == 2
+
 
 def test_mt02_punctuality_departure_and_arrival():
     """Verify MT-02 requires both punctual departure AND arrival."""

@@ -3,42 +3,90 @@
 
     <!-- Template for Trip Map Widget inside transport.trip form -->
     <t t-name="uta_transport_monitor.TripMapWidget" owl="1">
-        <div class="o_georutex_map_container">
-            <div class="o_georutex_map_toolbar">
-                <div class="o_georutex_map_stats">
-                    <span class="fw-bold">Ruta planificada</span>
-                    <t t-if="props.record &amp;&amp; !props.record.resId">
-                        <span class="o_georutex_badge o_georutex_badge_preview">
-                            <i class="fa fa-map me-1"/>Vista previa
-                        </span>
-                    </t>
-                    <t t-elif="props.record and props.record.data.source_type == 'real'">
-                        <span class="o_georutex_badge o_georutex_badge_real">
-                            <i class="fa fa-satellite-dish me-1"/>GPS Real
-                        </span>
-                    </t>
-                    <t t-else="">
-                        <span class="o_georutex_badge o_georutex_badge_simulated">
-                            <i class="fa fa-desktop me-1"/>Simulado
-                        </span>
-                    </t>
-                    <span class="text-muted">
-                        Puntos capturados: <b t-esc="props.record and props.record.data.position_count or 0"/>
-                    </span>
-                </div>
-                <div class="d-flex align-items-center">
-                    <button type="button" class="btn btn-sm btn-outline-secondary me-2" t-on-click="onFitBounds" title="Ajustar encuadre del mapa">
-                        <i class="fa fa-crosshairs me-1"/>Enfocar ruta
-                    </button>
-                    <button t-if="props.record and props.record.data.state === 'in_progress'" type="button" class="btn btn-sm" t-att-class="state.isLivePolling ? 'btn-success text-white' : 'btn-outline-primary'" t-on-click="toggleLivePolling" title="Auto-actualizar mapa en vivo cada 15 segundos">
-                        <i class="fa fa-refresh me-1" t-att-class="state.isLivePolling ? 'fa-spin' : ''"/>
-                        <t t-if="state.isLivePolling">En vivo (15 s)</t>
-                        <t t-else="">Activar en vivo</t>
-                    </button>
+        <div class="o_georutex_trip_overview" t-att-class="state.timeline ? 'has-timeline' : ''">
+            <div class="o_georutex_trip_map_backdrop">
+                <div class="o_georutex_map_container">
+                    <div class="o_georutex_map_toolbar">
+                        <div class="o_georutex_map_stats">
+                            <span class="fw-bold">Ruta planificada</span>
+                            <t t-if="props.record &amp;&amp; !props.record.resId">
+                                <span class="o_georutex_badge o_georutex_badge_preview">
+                                    <i class="fa fa-map me-1"/>Vista previa
+                                </span>
+                            </t>
+                            <t t-elif="props.record and props.record.data.source_type == 'real'">
+                                <span class="o_georutex_badge o_georutex_badge_real">
+                                    <i class="fa fa-satellite-dish me-1"/>GPS Real
+                                </span>
+                            </t>
+                            <t t-else="">
+                                <span class="o_georutex_badge o_georutex_badge_simulated">
+                                    <i class="fa fa-desktop me-1"/>Simulado
+                                </span>
+                            </t>
+                            <span class="text-muted">
+                                Puntos capturados: <b t-esc="props.record and props.record.data.position_count or 0"/>
+                            </span>
+                        </div>
+                        <div class="d-flex align-items-center">
+                            <button type="button" class="btn btn-sm btn-outline-secondary me-2" t-on-click="onFitBounds" title="Ajustar encuadre del mapa">
+                                <i class="fa fa-crosshairs me-1"/>Enfocar ruta
+                            </button>
+                            <button t-if="props.record and (props.record.data.state === 'in_progress' or props.record.data.live_simulation_state === 'running')" type="button" class="btn btn-sm" t-att-class="state.isLivePolling ? 'btn-success text-white' : 'btn-outline-primary'" t-on-click="toggleLivePolling" title="Auto-actualizar mapa en vivo cada 5 segundos">
+                                <i class="fa fa-refresh me-1" t-att-class="state.isLivePolling ? 'fa-spin' : ''"/>
+                                <t t-if="state.isLivePolling">En vivo (5 s)</t>
+                                <t t-else="">Activar en vivo</t>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="o_georutex_trip_map_viewport">
+                        <div t-ref="mapContainer" class="o_georutex_map"/>
+                        <ul class="o_georutex_trip_map_legend list-unstyled mb-0" aria-label="Leyenda del mapa">
+                            <li><span class="is-planned" aria-hidden="true"/>Ruta planificada</li>
+                            <li><span class="is-recorded" aria-hidden="true"/>Recorrido</li>
+                            <li><span class="is-deviation" aria-hidden="true"/>Desvío</li>
+                        </ul>
+                    </div>
                 </div>
             </div>
-            <div t-ref="mapContainer" class="o_georutex_map"/>
+            <TripLiveTimeline t-if="state.timeline" timeline="state.timeline"/>
         </div>
+    </t>
+
+    <t t-name="uta_transport_monitor.TripLiveTimeline" owl="1">
+        <section class="o_georutex_trip_timeline p-3" tabindex="0" aria-label="Línea de tiempo del recorrido">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <h3 class="h5 mb-0">Línea de tiempo</h3>
+                <span t-if="props.timeline.source_type === 'simulated'" class="badge bg-secondary">Simulado</span>
+                <span t-if="props.timeline.progress.off_route" class="badge bg-danger" role="status">Fuera de ruta</span>
+            </div>
+            <t t-set="progress" t-value="props.timeline.progress"/>
+            <p class="mb-1">
+                <t t-esc="progress.stops_reached"/> de <t t-esc="progress.stops_total"/> paradas
+                · <t t-if="progress.route_percent !== null"><t t-esc="progress.route_percent"/> % de la ruta</t>
+                <t t-else="">Avance de ruta sin datos</t>
+            </p>
+            <progress t-if="progress.route_percent !== null" class="w-100 mb-3" max="100" t-att-value="progress.route_percent" aria-label="Avance de la ruta"/>
+            <ol class="list-unstyled mb-0">
+                <li t-foreach="props.timeline.events" t-as="event" t-key="event_index"
+                    class="position-relative border-start ms-2 ps-4 pb-3 text-break">
+                    <span class="position-absolute top-0 start-0 translate-middle-x rounded-circle px-2 py-1 text-white"
+                          t-att-class="colors[event.status]" aria-hidden="true">
+                        <i class="fa" t-att-class="icons[event.kind]"/>
+                    </span>
+                    <div class="d-flex flex-wrap align-items-baseline gap-2">
+                        <strong t-esc="event.title"/>
+                        <small t-if="event.time_local and event.kind !== 'scheduled'" class="text-muted">
+                            Real <t t-esc="event.time_local"/>
+                        </small>
+                        <small t-if="event.planned_local" class="text-muted">
+                            Previsto <t t-esc="event.planned_local"/>
+                        </small>
+                    </div>
+                    <small t-if="event.detail" class="d-block" t-esc="event.detail"/>
+                </li>
+            </ol>
+        </section>
     </t>
 
     <t t-name="uta_transport_monitor.TripFormDrawerHandle" owl="1">

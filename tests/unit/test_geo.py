@@ -135,3 +135,21 @@ def test_calculate_polyline_distance():
         )
     with pytest.raises(ValueError):
         geo.calculate_polyline_distance("not-a-list")  # type: ignore
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("latitude", "longitude", "expected"), [
+    (0.0, -0.001, 0.0),
+    (-0.001, 0.005, 25.0),
+    (0.005, 0.011, 75.0),
+    (0.011, 0.01, 100.0),
+])
+def test_polyline_progress_projects_along_all_segments(latitude, longitude, expected):
+    coordinates = [[0.0, 0.0], [0.01, 0.0], [0.01, 0.0], [0.01, 0.01]]
+    assert geo.polyline_progress_percent(latitude, longitude, coordinates) == pytest.approx(expected)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("coordinates", [[], [[0.0, 0.0]], [[0.0, 0.0], [0.0, 0.0]]])
+def test_polyline_progress_handles_zero_length(coordinates):
+    assert geo.polyline_progress_percent(0.0, 0.0, coordinates) == 0.0

@@ -63,6 +63,18 @@ traccar_logs/
 *.pfx
 *.cert
 *.crt
+*.aux
+*.gz
+*.out
+*.synctex.gz
+*.toc
+*.fdb_latexmk
+*.log
+*.synctex.gz(busy)
+*.nav
+*.snm
+*.fls
+*.run.xml
 
 # Evidence privacy (RF/RNF contractual rule: only sanitized INDEX.md is tracked)
 /evidence/*

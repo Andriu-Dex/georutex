@@ -417,9 +417,25 @@
 .o_web_client .o_form_view .o_form_status_indicator_buttons .btn { min-height: 34px; }
 .o_web_client .o_form_view .o_form_sheet_bg { padding-bottom: 40px; }
 
-/* Trip form: map becomes a normal in-flow block (no fixed backdrop) */
-.o_web_client .o_georutex_trip_form .o_georutex_trip_map_backdrop { position: relative; margin-bottom: 18px; }
 .o_web_client .o_georutex_trip_form .o_georutex_trip_drawer_handle { display: none; }
+
+.o_georutex_simulation_status {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.35rem;
+    padding: 0.25rem 0.65rem;
+    border-radius: var(--grx-ops-radius-sm);
+    color: var(--grx-ink-primary);
+    background: var(--grx-brand-tint);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.o_georutex_simulation_status .o_field_widget {
+    display: inline;
+    margin: 0;
+}
 
 /* ---------- 5. Incident form & Compact Header ---------- */
 .o_web_client .o_georutex_incident_form .o_georutex_incident_card_header {
@@ -2322,3 +2338,266 @@ button.grx-metric-card:hover { border-color: var(--grx-brand-primary); box-shado
     .o_web_client .o_main_navbar .o_menu_systray > div > button { padding-left: 6px; padding-right: 6px; }
 }
 
+.grx-driver-home .grx-ops-container {
+    max-width: 900px;
+}
+
+.grx-driver-home button,
+.grx-driver-dialog button,
+.grx-driver-submit {
+    min-height: 44px;
+}
+
+.grx-driver-home button.grx-btn--icon,
+.grx-driver-dialog .btn-close,
+.grx-driver-home .leaflet-control-zoom a {
+    min-width: 44px;
+    min-height: 44px;
+    line-height: 44px;
+}
+
+.o_web_client .o_modal_full .grx-driver-dialog .modal-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.o_web_client .o_modal_full .grx-driver-dialog .modal-header > .fa-arrow-left {
+    position: static;
+    flex: 0 0 44px;
+    margin: 0;
+}
+
+.o_web_client .o_modal_full .grx-driver-dialog .modal-title {
+    position: static;
+    min-width: 0;
+    margin: 0;
+}
+
+.grx-driver-home button.grx-ledger-row {
+    width: 100%;
+    border-width: 0 0 1px;
+    background-color: transparent;
+    color: inherit;
+    text-align: left;
+}
+
+.grx-driver-home button.grx-ledger-row:hover {
+    background-color: var(--grx-ops-hover);
+}
+
+.grx-driver-home .grx-ledger-row .grx-item-sub {
+    display: block;
+}
+
+.grx-driver-summary {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+    padding: clamp(14px, 4vw, 24px);
+    overflow-wrap: anywhere;
+}
+
+.grx-driver-summary h2 {
+    margin: 0;
+    font-size: clamp(1.2rem, 4.5vw, 1.45rem);
+    font-weight: 700;
+}
+
+.grx-driver-summary h2#grx-driver-trip-heading {
+    font-size: clamp(1.55rem, 6vw, 2.2rem);
+}
+
+.grx-driver-summary p {
+    margin: 0;
+}
+
+.grx-driver-summary .grx-driver-main-action {
+    min-height: 54px;
+    margin-top: 4px;
+    font-size: 1rem;
+    white-space: normal;
+}
+
+.grx-driver-fact {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.grx-driver-hint,
+.grx-driver-row small {
+    color: var(--grx-ink-secondary);
+}
+
+.grx-driver-progress {
+    width: 100%;
+    height: 12px;
+    accent-color: var(--grx-brand-primary);
+}
+
+.grx-driver-badges,
+.grx-driver-secondary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.grx-driver-summary.grx-driver-pending {
+    background: #fffbeb;
+    border-color: #e6c675;
+}
+
+.grx-driver-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 8px 0;
+    border: 0;
+    border-top: 1px solid var(--grx-ops-border);
+    background: transparent;
+    color: inherit;
+    text-align: left;
+}
+
+.grx-driver-row small {
+    display: block;
+}
+
+.grx-driver-row > .grx-num {
+    flex-shrink: 0;
+}
+
+.grx-driver-home .grx-driver-more {
+    align-self: start;
+}
+
+.grx-driver-details:not([hidden]),
+.grx-driver-reasons {
+    display: grid;
+    gap: 12px;
+}
+
+.grx-driver-reasons {
+    gap: 6px;
+}
+
+.grx-driver-reasons .grx-btn {
+    justify-content: start;
+    padding: 8px 12px;
+    border-radius: 20px;
+    text-align: left;
+    white-space: normal;
+}
+
+.grx-driver-submit {
+    width: 100%;
+}
+
+
+/* Incident justification modal. Keep the field layout independent of Odoo form groups. */
+.o_georutex_justify_form .grx-justify {
+    max-width: 54rem;
+    margin-inline: auto;
+    padding: clamp(.875rem, 3vw, 1.75rem);
+    color: #172c46;
+}
+
+.o_georutex_justify_form .grx-justify-context,
+.o_georutex_justify_form .o_field_radio .o_horizontal,
+.o_georutex_justify_form .o_field_radio .o_vertical {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .65rem .9rem;
+}
+
+.o_georutex_justify_form .grx-justify-context {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: .9rem 1rem;
+    background: #eef5fd;
+    border-inline-start: 3px solid #225bd5;
+    border-radius: .55rem;
+    overflow-wrap: anywhere;
+}
+
+.o_georutex_justify_form .grx-justify-context .o_form_label {
+    display: block;
+    margin-bottom: .2rem;
+    color: #425a73;
+    font-size: .82rem;
+}
+
+.o_georutex_justify_form .grx-justify-reason,
+.o_georutex_justify_form .grx-justify-notes {
+    margin-top: 1.25rem;
+}
+
+.o_georutex_justify_form .grx-justify-reason h2,
+.o_georutex_justify_form .grx-justify-notes > label {
+    display: block;
+    margin-bottom: .55rem;
+    font-size: 1rem;
+    font-weight: 700;
+}
+
+.o_georutex_justify_form .o_field_radio,
+.o_georutex_justify_form .o_field_text,
+.o_georutex_justify_form textarea {
+    width: 100%;
+    min-width: 0;
+}
+
+.o_georutex_justify_form .o_radio_item {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    min-height: 44px;
+    margin: 0;
+    padding: .45rem .65rem;
+    border: 1px solid #dbe5f0;
+    border-radius: .5rem;
+}
+
+.o_georutex_justify_form .o_radio_item .o_radio_input {
+    flex: 0 0 auto;
+    margin: 0;
+    float: none;
+}
+
+.o_georutex_justify_form .o_radio_item label {
+    flex: 1;
+    cursor: pointer;
+}
+
+.o_georutex_justify_form .o_radio_item:has(input:checked) {
+    border-color: #225bd5;
+    background: #eef5fd;
+}
+
+.o_georutex_justify_form .grx-justify-notes textarea {
+    min-height: 6rem;
+    padding: .7rem .8rem;
+    border: 1px solid #a8b9cd;
+    border-radius: .5rem;
+}
+
+.o_georutex_justify_form textarea:focus-visible,
+.o_georutex_justify_form input:focus-visible {
+    outline: 2px solid #225bd5;
+    outline-offset: 2px;
+}
+
+.o_georutex_justify_form .grx-justify-notes p {
+    margin: .45rem 0 0;
+    color: #425a73;
+    font-size: .85rem;
+}
+
+@media (max-width: 600px) {
+    .o_georutex_justify_form .grx-justify-context,
+    .o_georutex_justify_form .o_field_radio .o_horizontal,
+    .o_georutex_justify_form .o_field_radio .o_vertical {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
