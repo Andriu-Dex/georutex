@@ -1,0 +1,240 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage{iftex}
+\ifpdftex
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{helvet}
+\else
+  \usepackage{fontspec}
+  \setmainfont{Arial}
+  \setsansfont{Arial}
+\fi
+\usepackage[spanish,es-nodecimaldot]{babel}
+\usepackage[
+    a4paper,
+    top=4.4cm,
+    bottom=2.8cm,
+    left=3.0cm,
+    right=3.0cm,
+    headheight=3.8cm,
+    footskip=1.6cm
+]{geometry}
+\usepackage{graphicx}
+\usepackage{fancyhdr}
+\usepackage{xcolor}
+\usepackage{amssymb}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{titlesec}
+\renewcommand{\familydefault}{\sfdefault}
+
+% Definición de colores
+\definecolor{utared}{RGB}{138, 21, 27}
+\definecolor{linegray}{RGB}{205, 205, 205}
+
+% Configuración del encabezado y pie de página
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+
+% Encabezado
+\fancyhead[C]{%
+    \vspace{-0.6cm}%
+    \makebox[\textwidth][c]{%
+        \includegraphics[width=\paperwidth]{img/encabezado.png}%
+    }%
+}
+
+% Pie de página
+\fancyfoot[C]{%
+    \makebox[\textwidth][c]{%
+        \includegraphics[width=\paperwidth]{img/footer_full.png}%
+    }%
+}
+
+% Formato de títulos de sección (temas y subtemas en negrita)
+\titleformat{\section}
+  {\normalfont\fontsize{13pt}{15pt}\bfseries\color{black}}
+  {\thesection}{0em}{}
+\titlespacing*{\section}{0pt}{10pt}{6pt}
+
+\titleformat{\subsection}
+  {\normalfont\fontsize{11.5pt}{13.5pt}\bfseries\color{black}}
+  {\thesubsection}{0em}{}
+\titlespacing*{\subsection}{0pt}{8pt}{4pt}
+
+\titleformat{\subsubsection}
+  {\normalfont\fontsize{10.5pt}{12.5pt}\bfseries\color{black}}
+  {\thesubsubsection}{0em}{}
+\titlespacing*{\subsubsection}{0pt}{6pt}{3pt}
+
+% Estilo de listas con viñetas
+\setlist[itemize,1]{
+    label=\textbullet,
+    leftmargin=0.6cm,
+    itemsep=2.5pt,
+    parsep=0pt,
+    topsep=3pt
+}
+\setlist[itemize,2]{
+    label=$\circ$,
+    leftmargin=0.6cm,
+    itemsep=1.5pt,
+    parsep=0pt,
+    topsep=2pt
+}
+
+% Separador horizontal gris entre secciones
+\newcommand{\sepline}{%
+    \par\vspace{8pt}%
+    \noindent{\color{linegray}\rule{\linewidth}{0.6pt}}%
+    \par\vspace{8pt}%
+}
+
+% Casilla de verificación
+\newcommand{\checkbox}{\raisebox{-0.5pt}{\large$\square$}\hspace{6pt}}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+
+\begin{document}
+
+% =============================================================
+% PÁGINA 1
+% =============================================================
+
+% 1. DATOS GENERALES
+\section*{1. DATOS GENERALES}
+\begin{itemize}
+    \item \textbf{Tema:}
+    \item \textbf{Unidad de Organización Curricular:} Profesional
+    \item \textbf{Nivel y Paralelo:} 7\textsuperscript{mo} -- ``A''
+    \item \textbf{Alumnos participantes:}
+    \begin{itemize}
+        \item Paredes Medina Steven Eduardo
+        \item Navarro Pazmiño Maybelline Estefania
+    \end{itemize}
+    \item \textbf{Asignatura:} Desarrollo Asistido por Software
+    \item \textbf{Docente:} Ing. MSc. Santiago David Jara Moya
+    \item \textbf{Fecha de entrega:}
+\end{itemize}
+
+\sepline
+
+% 2. OBJETIVOS
+\section*{2. OBJETIVOS}
+
+\subsection*{2.1. General}
+[Especificado en la guía práctica proporcionada por el docente.]
+
+\vspace{4pt}
+\subsection*{2.2. Específicos}
+\begin{itemize}
+    \item {[Objetivo 1]}
+    \item {[Objetivo 2]}
+    \item {[Objetivo 3 -- Máximo 3]}
+\end{itemize}
+
+\sepline
+
+% 3. MODALIDAD
+\section*{3. MODALIDAD}
+[Especificado en la guía práctica proporcionada por el docente.]
+
+\sepline
+
+% 4. TIEMPO DE DURACIÓN
+\section*{4. TIEMPO DE DURACIÓN}
+\textbf{Presenciales:} [Especificado en la guía práctica proporcionada por el docente.]\\[4pt]
+\textbf{No presenciales:} [Especificado en la guía práctica proporcionada por el docente.]
+
+\newpage
+
+% =============================================================
+% PÁGINA 2
+% =============================================================
+
+% 5. INSTRUCCIONES
+\section*{5. INSTRUCCIONES}
+[Especificado en la guía práctica proporcionada por el docente.]
+
+\sepline
+
+% 6. LISTADO DE EQUIPOS, MATERIALES Y RECURSOS
+\section*{6. LISTADO DE EQUIPOS, MATERIALES Y RECURSOS}
+Listado de equipos y materiales generales empleados en la guía práctica:
+\begin{itemize}
+    \item
+\end{itemize}
+
+\vspace{6pt}
+TAC (Tecnologías para el Aprendizaje y Conocimiento) empleados en la guía práctica:
+\begin{itemize}[label={}, leftmargin=0pt, itemsep=3.5pt, topsep=4pt]
+    \item \checkbox Plataformas educativas
+    \item \checkbox Simuladores y laboratorios virtuales
+    \item \checkbox Aplicaciones educativas
+    \item \checkbox Recursos audiovisuales
+    \item \checkbox Gamificación
+    \item \checkbox Inteligencia Artificial
+\end{itemize}
+\vspace{2pt}
+Otros (Especifique): \rule{7cm}{0.5pt}
+
+\sepline
+
+% 7. ACTIVIDADES DESARROLLADAS
+\section*{7. ACTIVIDADES DESARROLLADAS}
+[Especificado en la guía práctica proporcionada por el docente, en este espacio se debe colocar las evidencias del desarrollo de las actividades.]
+
+\sepline
+
+% 8. RESULTADOS OBTENIDOS
+\section*{8. RESULTADOS OBTENIDOS}
+[De acuerdo con el tipo de trabajo, se plasmarán los resultados alcanzados en la guía práctica una vez ejecutadas las actividades. Se pueden emplear figuras y tablas las cuales deben ser numeradas y citadas en el texto.]
+
+\newpage
+
+% =============================================================
+% PÁGINA 3
+% =============================================================
+
+% 9. HABILIDADES BLANDAS EMPLEADAS
+\section*{9. HABILIDADES BLANDAS EMPLEADAS}
+\begin{itemize}[label={}, leftmargin=0pt, itemsep=3.5pt, topsep=4pt]
+    \item \checkbox Liderazgo
+    \item \checkbox Trabajo en equipo
+    \item \checkbox Comunicación asertiva
+    \item \checkbox La empatía
+    \item \checkbox Pensamiento crítico
+    \item \checkbox Flexibilidad
+    \item \checkbox La resolución de conflictos
+    \item \checkbox Adaptabilidad
+    \item \checkbox Responsabilidad
+\end{itemize}
+
+\sepline
+
+% 10. CONCLUSIONES
+\section*{10. CONCLUSIONES}
+[Constituye la respuesta que propone el o los estudiantes para el problema que originó el trabajo desarrollado, de acuerdo con los datos recogidos y la teoría aplicada.]
+
+\sepline
+
+% 11. RECOMENDACIONES
+\section*{11. RECOMENDACIONES}
+[Redactar las sugerencias o acciones concretas que se derivan de la guía práctica desarrollada.]
+
+\sepline
+
+% 12. REFERENCIAS BIBLIOGRÁFICAS
+\section*{12. REFERENCIAS BIBLIOGRÁFICAS}
+[Insertar las referencias bibliográficas empleadas aplicando la norma IEEE.]
+
+\sepline
+
+% 13. ANEXOS
+\section*{13. ANEXOS}
+[Especifique los entregables adicionales de la Guía, por ejemplo: Codigo fuente, manual de usuario, infografía, etc.]
+
+\end{document}

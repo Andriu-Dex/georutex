@@ -1,0 +1,810 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage{fontspec}
+\setmainfont{Arial}
+\setsansfont{Arial}
+\setmonofont{Consolas}
+\usepackage[spanish,es-nodecimaldot,es-noshorthands]{babel}
+\usepackage[a4paper,top=4.4cm,bottom=2.8cm,left=2.6cm,right=2.6cm,headheight=3.8cm,footskip=1.6cm]{geometry}
+\usepackage{graphicx,fancyhdr,enumitem,titlesec,tabularx,booktabs,array,float,caption,longtable,xurl,amssymb,tikz}
+\usepackage[table]{xcolor}
+\usepackage[hidelinks]{hyperref}
+\definecolor{utared}{HTML}{8A151B}
+\definecolor{utadark}{HTML}{1F2937}
+\definecolor{slatemuted}{HTML}{4B5563}
+\definecolor{linegray}{HTML}{D1D5DB}
+\definecolor{headgray}{HTML}{F2F4F6}
+\definecolor{cardbg}{HTML}{F8FAFC}
+\definecolor{okgreen}{HTML}{19783C}
+\definecolor{failred}{HTML}{AA1E1E}
+\titleformat{\section}{\large\bfseries\color{utared}}{\thesection}{.55em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{.55em}{}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\emergencystretch}{1.8em}
+\setlist{itemsep=2pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.22}
+\captionsetup{font=small,labelfont=bf}
+\newcommand{\code}[1]{{\small\nolinkurl{#1}}}
+\newcommand{\pasa}{\textcolor{okgreen}{\textbf{PASA}}}
+\newcommand{\falla}{\textcolor{failred}{\textbf{FALLA}}}
+\newcommand{\ok}{\textcolor{okgreen}{\textbf{OK}}}
+\newcommand{\ko}{\textcolor{failred}{\textbf{ERROR}}}
+\newcommand{\sepline}{\par\noindent\textcolor{linegray}{\rule{\linewidth}{.6pt}}\par}
+\newenvironment{caso}[2]{%
+  \subsubsection*{#1 --- #2}%
+  \noindent\tabularx{\linewidth}{>{\columncolor{headgray}\bfseries\raggedright}p{3.6cm}X}\toprule
+}{\bottomrule\endtabularx\par\vspace{4pt}}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+
+% Encabezado
+\fancyhead[C]{%
+    \vspace{-0.6cm}%
+    \makebox[\textwidth][c]{%
+        \includegraphics[width=\paperwidth]{img/encabezado.png}%
+    }%
+}
+
+% Pie de página
+\fancyfoot[C]{%
+    \makebox[\textwidth][c]{%
+        \includegraphics[width=\paperwidth]{img/footer_full.png}%
+    }%
+}
+
+\fancyfoot[R]{\raisebox{1.8cm}{\small\thepage}}
+
+\fancypagestyle{coverstyle}{%
+  \fancyhf{}%
+  \renewcommand{\headrulewidth}{0pt}%
+  \renewcommand{\footrulewidth}{0pt}%
+  \fancyhead[C]{%
+      \vspace{-0.6cm}%
+      \makebox[\textwidth][c]{%
+          \includegraphics[width=\paperwidth]{img/encabezado.png}%
+      }%
+  }%
+  \fancyfoot[C]{%
+      \makebox[\textwidth][c]{%
+          \includegraphics[width=\paperwidth]{img/footer_full.png}%
+      }%
+  }%
+}
+
+\begin{document}
+\hypersetup{pdftitle={GeoRutex - Informe final},pdfauthor={Steven Eduardo Paredes Medina; Maybelline Estefania Navarro Pazmiño; Nixon Paul Hurtado Samaniego; Karen Andrea Vásquez Ayala}}
+\begin{titlepage}
+\thispagestyle{coverstyle}
+\vspace*{0.35cm}
+
+% Eyebrow badge + subtle top rule
+\noindent
+\begin{tikzpicture}
+  \node[fill=utared, text=white, rounded corners=2pt, inner xsep=10pt, inner ysep=4pt, font=\footnotesize\bfseries, anchor=west] (badge) at (0,0) {INFORME FINAL DEL PROYECTO};
+  \draw[linegray, line width=0.6pt] ([xshift=10pt]badge.east) -- (\linewidth, 0);
+\end{tikzpicture}
+
+\vspace{0.95cm}
+
+% Hero Title Block with Left Accent Bar
+\noindent
+\begin{tikzpicture}
+  \node[anchor=north west, inner sep=0pt, text width=0.92\linewidth] (titleblock) at (0.55cm, 0) {%
+    {\fontsize{34}{38}\selectfont\bfseries\color{utared} GeoRutex\par}
+    \vspace{0.25cm}
+    {\fontsize{23}{28}\selectfont\bfseries\color{utadark} Sistema de Monitoreo y\\Evaluación de Rutas\par}
+    \vspace{0.4cm}
+    {\normalsize\raggedright\color{slatemuted} Plataforma de trazabilidad GPS y control operacional basada en Odoo~16~\mbox{Community}, Fleet y Traccar\par}
+  };
+  \fill[utared] ([xshift=-0.55cm, yshift=-2pt]titleblock.north west) rectangle ([xshift=-0.41cm, yshift=2pt]titleblock.south west);
+\end{tikzpicture}
+
+\vspace{0.85cm}
+
+% Minimalist Vector Route Graphic (domain visual accent)
+\noindent
+\begin{tikzpicture}
+  \draw[linegray, line width=0.8pt] (0, 0) -- (\linewidth, 0);
+  \draw[utared, line width=1.6pt]
+    (0.8cm, -0.75cm) .. controls (3.6cm, -0.15cm) and (5.4cm, -1.25cm) .. (8.2cm, -0.65cm)
+    .. controls (10.6cm, -0.15cm) and (12.4cm, -1.05cm) .. (14.8cm, -0.55cm);
+  % Origin node
+  \fill[utared] (0.8cm, -0.75cm) circle (4.5pt);
+  \draw[white, line width=1.2pt] (0.8cm, -0.75cm) circle (2pt);
+  \node[below=5pt, font=\scriptsize\bfseries\color{slatemuted}] at (0.8cm, -0.75cm) {Origen};
+  % Checkpoint 1
+  \fill[white] (4.5cm, -0.72cm) circle (4pt);
+  \draw[utared, line width=1.4pt] (4.5cm, -0.72cm) circle (4pt);
+  \node[above=5pt, font=\scriptsize\color{slatemuted}] at (4.5cm, -0.72cm) {Control 1};
+  % Checkpoint 2
+  \fill[white] (8.2cm, -0.65cm) circle (4pt);
+  \draw[utared, line width=1.4pt] (8.2cm, -0.65cm) circle (4pt);
+  \node[below=5pt, font=\scriptsize\color{slatemuted}] at (8.2cm, -0.65cm) {Control 2};
+  % Checkpoint 3
+  \fill[white] (11.6cm, -0.62cm) circle (4pt);
+  \draw[utared, line width=1.4pt] (11.6cm, -0.62cm) circle (4pt);
+  \node[above=5pt, font=\scriptsize\color{slatemuted}] at (11.6cm, -0.62cm) {Control 3};
+  % Destination node
+  \fill[utadark] (14.8cm, -0.55cm) circle (4.5pt);
+  \draw[white, line width=1.2pt] (14.8cm, -0.55cm) circle (2pt);
+  \node[below=5pt, font=\scriptsize\bfseries\color{utadark}] at (14.8cm, -0.55cm) {Destino};
+\end{tikzpicture}
+
+\vspace{0.95cm}
+
+% Structured Metadata Card
+\noindent
+\begin{tikzpicture}
+  \node[
+    draw=linegray,
+    line width=0.6pt,
+    fill=cardbg,
+    rounded corners=3pt,
+    inner xsep=18pt,
+    inner ysep=16pt,
+    text width=\dimexpr\linewidth-36pt\relax,
+    anchor=north west
+  ] (card) at (0,0) {%
+    \begin{minipage}[t]{0.47\linewidth}
+      {\footnotesize\bfseries\color{utared} INTEGRANTES}\par
+      \vspace{0.25cm}
+      \color{utadark}
+      Steven Paredes\par\vspace{0.12cm}
+      Maybelline Navarro\par\vspace{0.12cm}
+      Nixon Hurtado\par\vspace{0.12cm}
+      Karen Vásquez
+    \end{minipage}%
+    \hfill
+    \begin{minipage}[t]{0.47\linewidth}
+      {\footnotesize\bfseries\color{utared} ASIGNATURA}\par
+      \vspace{0.12cm}
+      {\color{utadark} Gestión de Calidad del Software}\par
+      \vspace{0.32cm}
+      {\footnotesize\bfseries\color{utared} DOCENTE}\par
+      \vspace{0.12cm}
+      {\color{utadark} Ing. Mg. Alex Maigua}\par
+      \vspace{0.32cm}
+      {\footnotesize\bfseries\color{utared} NIVEL Y PARALELO}\par
+      \vspace{0.12cm}
+      {\color{utadark} Séptimo «A»}
+    \end{minipage}
+  };
+  \fill[utared] ([xshift=0pt]card.north west) rectangle ([xshift=3.5pt]card.south west);
+\end{tikzpicture}
+
+\vfill
+
+\begin{center}
+  {\color{linegray}\rule{\linewidth}{.5pt}}\par\vspace{.35cm}
+  {\small\color{slatemuted}\textbf{Ambato, Ecuador} \quad|\quad 1 de diciembre de 2026}
+\end{center}
+\vspace*{0.2cm}
+\end{titlepage}
+\setcounter{page}{2}
+\section*{Resumen ejecutivo}
+GeoRutex integra Odoo 16 Community y Fleet con Traccar para observar la flota, asociar telemetría a recorridos y evaluar horarios, controles y desvíos. La base de referencia del cierre registró 152 recorridos ejecutados, 150 simulados y 2 reales, en siete rutas y con dos vehículos. La recepción celular del Vitara se observó y se contrastó por identificador de posición entre Traccar y Odoo. El panel nativo distingue fuente, muestra y cumplimiento bruto y ajustado. Power BI Desktop complementa la consulta mediante DirectQuery.
+
+La campaña incluyó diez casos documentados y, en la regresión final, 113 pruebas Pytest y 175 nativas de Odoo sin fallos ni errores. Las mediciones con hasta 10.000 posiciones registraron un peor p95 de 905 ms frente a un objetivo de 3 s. El informe explica los siete defectos documentados y distingue el resultado medido de cobertura nueva (77,7\% en SonarQube 1.2.0) del gate aprobado en 1.2.1, que no evaluó esa condición.
+
+\tableofcontents
+\clearpage
+\section{Problema, objetivos y requisitos}
+El seguimiento GPS por sí solo informa la ubicación. La operación también debe poder explicar si el vehículo siguió el trazado previsto, visitó sus paradas y respetó horarios. El objetivo es convertir las observaciones GPS en evidencia reproducible y accesible a los roles autorizados.
+
+\begin{tabularx}{\linewidth}{@{}p{2.5cm}X X@{}}
+\toprule
+Trazabilidad & Necesidad & Verificación representativa\\
+\midrule
+RF-01 a RF-16 & Integrar GPS y Fleet, administrar rutas, controles y asignaciones y consultar ubicación. & Posición celular, mapa de flota, versión aprobada y consulta de historial.\\
+RF-17 a RF-30 & Registrar ejecución, detectar omisión, retraso, corte y desvío, y revisar descargos. & Casos conforme y no conforme, evaluación indeterminada, automatización por geocerca y prueba de roles.\\
+RF-31 a RF-41 & Exponer métricas, informes y evidencia de calidad. & Panel dinámico nativo, contraste independiente, pruebas, SonarQube y PDCA.\\
+RNF-03/05/07/09 & Conectividad externa, acceso por rol, instantes coherentes y respuesta p95 adecuada. & Recepción celular, ACL y reglas de registro, UTC/Guayaquil y benchmark por volúmenes.\\
+\bottomrule
+\end{tabularx}
+
+La especificación completa conserva RF-01 a RF-41 y RNF-01 a RNF-22, sus criterios de aceptación y el diccionario canónico en \code{docs/requirements.md}. La fuente académica es \code{docs/original_requirements.pdf}.
+
+\section{Arquitectura, seguridad y modelo de datos}
+Traccar Client envía posiciones por HTTPS a través de Tailscale Funnel hacia el receptor OsmAnd de Traccar. Odoo consulta la API autenticada privada; vincula el identificador del dispositivo al vehículo Fleet y conserva posiciones, viajes e incidencias en PostgreSQL. La base de Traccar permanece bajo control de su propio servidor. Power BI usa únicamente las vistas del esquema \code{bi} y un rol de lectura local.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{../defense/despliegue.png}
+\caption{Flujo de despliegue. El receptor de telemetría y la API administrativa tienen accesos distintos.}
+\end{figure}
+
+El addon \code{uta_transport_monitor} extiende Fleet por herencia. Los modelos Odoo aplican persistencia y permisos, los servicios coordinan sincronización y evaluación, el dominio contiene las reglas deterministas y el adaptador encapsula Traccar. El panel y el mapa se integran a Odoo. Se registran instantes técnicos en UTC y se muestran horas de operación en America/Guayaquil.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{../defense/modelo-de-datos.png}
+\caption{Modelo implementado. El recorrido refiere una versión de ruta; las evaluaciones y las incidencias conservan la evidencia del resultado.}
+\end{figure}
+
+Las reglas por rol restringen los recorridos y las incidencias a sus responsables. El conductor puede enviar un descargo. La revisión autorizada puede afectar el cumplimiento ajustado y conserva el bruto. La sincronización idempotente evita duplicar posiciones y las credenciales se mantienen fuera de los archivos de entrega.
+
+\section{Operación, evidencia GPS y reglas}
+El operador registra el vehículo y lo vincula con su dispositivo, publica una versión con origen, controles intermedios y destino, y asigna conductor, ruta y horario. \textbf{Operaciones > Mapa en vivo} presenta la última posición disponible de la flota autorizada. La línea de tiempo de cada recorrido contrasta horas esperadas y observadas y distingue datos reales y simulados.
+
+\begin{tabularx}{\linewidth}{@{}p{3.5cm}p{2cm}X@{}}
+\toprule Regla & Valor de cierre & Justificación\\
+\midrule
+Radio de parada & 30 m & Acepta diferencias entre el punto y su acceso vehicular.\\
+Semiancho de corredor & 40 m & Admite variación entre carriles y del posicionamiento.\\
+Tolerancia de retraso & 300 s & Cinco minutos inclusive absorben variación operativa moderada.\\
+Corte GPS & 180 s & Separa interrupciones persistentes de retrasos breves de telemetría.\\
+Precisión máxima & 100 m & Descarta lecturas demasiado imprecisas para evaluar cercanía.\\
+Confirmación de desvío & 2 puntos, 10 s & Requiere persistencia y reduce alertas por un salto aislado.\\
+Inicio automático & 30 min antes & Puede activarse desde esa ventana hasta el fin programado.\\
+Fin automático & 60 s mínimos & Exige permanencia mínima en curso y un punto válido en destino.\\
+\bottomrule
+\end{tabularx}
+
+Los parámetros de ruta se contrastaron con nueve versiones aprobadas. El resultado bruto se obtiene de las reglas sobre evidencia admisible. El ajustado incorpora justificaciones aprobadas. Si falta evidencia obligatoria, la clasificación puede ser indeterminada. El reporte no fabrica un éxito para llenar un denominador.
+
+\subsection{Resultados de campo y ensayo}
+El Vitara transmitió una posición real por datos móviles el 1 de diciembre a las 01:09:06, hora de Ecuador, y Odoo importó el mismo identificador a las 01:09:07. El ensayo técnico posterior usó ese punto como historial. En un ensayo separado, el CX-3 simulado inició automáticamente a los 33 s, mostró «Fuera de ruta» a los 155 s y cerró a los 331 s con un desvío confirmado y resultado no conforme. El registro temporal se retiró y quedaron 152 recorridos. Se comprobó además que el conductor envió un descargo de práctica y quedó pendiente.
+
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule Caso & Fuente & Evaluación observada\\
+\midrule
+REC-2026-0784 & Simulado & Conforme bruto, sin controles omitidos ni desvíos.\\
+REC-2026-0785 & Real & No conforme, con dos desvíos y dos controles omitidos.\\
+REC-2026-0786 & Real & No conforme bruto y conforme ajustado tras aprobación.\\
+\bottomrule
+\end{tabularx}
+
+
+\subsection{Muestra de recorridos ejecutados y evaluados}
+La consulta de cierre es reproducible con \code{bi.trips}, \code{bi.evaluations}
+y \code{bi.routes}. Se presentan diez recorridos completados con su evaluación
+vigente. «Indeterminado» identifica evidencia insuficiente para decidir cumplimiento.
+
+\begin{tabularx}{\linewidth}{@{}l l l X@{}}
+\toprule Recorrido & Ruta & Fuente & Resultado vigente\\
+\midrule
+REC-2026-0786 & R-07 & Real & Conforme ajustado\\
+REC-2026-0785 & R-06 & Real & No conforme\\
+REC-2026-0784 & R-01 & Simulado & Conforme\\
+REC-2026-0783 & R-02 & Simulado & Indeterminado\\
+REC-2026-0782 & R-04 & Simulado & No conforme\\
+REC-2026-0781 & R-03 & Simulado & No conforme\\
+REC-2026-0780 & R-03 & Simulado & No conforme\\
+REC-2026-0779 & R-01 & Simulado & No conforme\\
+REC-2026-0778 & R-01 & Simulado & No conforme\\
+REC-2026-0777 & R-02 & Simulado & No conforme\\
+\bottomrule
+\end{tabularx}
+
+\section{Indicadores, dashboard y reportes}
+El panel nativo de Odoo permite filtrar por fuente, fecha y ruta, leer la muestra y consultar fórmula, unidad y detalle. El proyecto complementario de Power BI importa o consulta las vistas \code{bi.*}. El ensayo DirectQuery comprobó el cambio automático del contador de incidencias de 164 a 165 y de vuelta a 164 tras retirar el registro temporal.
+
+\begin{longtable}{@{}p{1.3cm}p{8.8cm}p{4.6cm}@{}}
+\toprule ID & Cálculo e interpretación & Resultado combinado\\
+\midrule\endhead
+MT-01 & Conformes entre viajes evaluables. Se excluyen indeterminados. Se informan bruto y ajustado. & 57,2\% / 57,9\%\\
+MT-02 & Llegadas dentro de tolerancia entre viajes evaluables de puntualidad. & 88,2\%\\
+MT-03 & Promedio del retraso bruto de llegada. Una llegada puntual o anticipada aporta cero. & 1,60 min\\
+MT-04 & Controles intermedios obligatorios visitados entre los evaluables. & 88,9\%\\
+MT-05 & Promedio del máximo de los desvíos confirmados por recorrido evaluable. & 46,95 m\\
+MT-06 & Diferencia de la suma recorrida frente a la planificada, sobre la suma planificada. & $-6,9$\%\\
+MT-07 & Duración observada media en recorridos con inicio y fin verificables. & 12,84 min\\
+MT-08 & Incidencias registradas por cada diez recorridos ejecutados. & 10,79\\
+MCS-01 & Posiciones que cumplen validaciones entre las recibidas en la muestra medida. & 100\% (9.735/9.735)\\
+MCS-02 & Coincidencias de IDs de posición en muestra independiente de Traccar frente a Odoo. & 98\% (49/50)\\
+MCS-03 & Tiempo de respuesta de la operación medida en el banco de calidad. & 2,86 ms (30 muestras)\\
+MCS-04 & Decisiones correctas entre las evaluables del banco etiquetado. & 93,71\% (134/143)\\
+\bottomrule
+\end{longtable}
+
+MT-01 a MT-08 corresponden al corte de control del 28 de noviembre documentado en \code{docs/powerbi/README.md}. Los valores MCS son las mediciones de cierre registradas el 1 de diciembre. MCS-03 y el ensayo longitudinal de rendimiento tienen cargas y alcance diferentes. El valor combinado incluye los recorridos de ambas fuentes, con el filtro de procedencia disponible.
+
+\clearpage
+\section{Pruebas y trazabilidad}
+\subsection{Entorno de prueba}
+\begin{tabularx}{\linewidth}{>{\bfseries}p{4.2cm}X}
+\toprule
+Aplicación & Odoo 16 Community (16.0-20250909) + Fleet, módulo \code{uta_transport_monitor} \\
+Base de datos & PostgreSQL 15.19 \\
+Servidor GPS & Traccar (contenedor \code{georutex-traccar}), protocolo OsmAnd \\
+Cliente GPS & Traccar Client en teléfono Android, datos móviles (Wi-Fi desactivado) \\
+Publicación & Tailscale Funnel (HTTPS) hacia Odoo y hacia el receptor GPS \\
+Equipo & PC con Windows 11 Home, Docker Desktop (WSL 2) \\
+Versión del código & rama \code{develop} \\
+Datos & 2 recorridos \textbf{reales} (REC-2026-0785 y REC-2026-0786) y 150 recorridos \textbf{simulados}, siempre etiquetados como tales \\
+Herramientas & Pytest (98 pruebas de dominio) y Odoo nativo (109) en la campaña inicial, Playwright para capturas \\
+\bottomrule
+\end{tabularx}
+
+\sepline
+
+\subsection{Estrategia}
+\begin{itemize}
+  \item \textbf{Caja negra:} se verifica el resultado visible de la evaluación (conforme, no conforme, indeterminado) a partir de las entradas.
+  \item \textbf{Caja blanca:} se ejercitan ramas concretas del motor (pérdida de GPS, deduplicación, fórmulas de indicadores) con pruebas automatizadas.
+  \item \textbf{Integración:} se comprueba el flujo completo teléfono $\rightarrow$ Traccar $\rightarrow$ Odoo $\rightarrow$ evaluación.
+  \item \textbf{Seguridad:} se comprueban las reglas de acceso por rol en el ORM, no solo en la interfaz.
+  \item \textbf{Rendimiento:} se miden tiempos reales en el equipo descrito.
+\end{itemize}
+Los datos simulados se usan solo donde reproducir el escenario físicamente es impracticable, como permite el enunciado, y se identifican como \emph{simulados} en todas las pantallas e indicadores.
+
+\subsection{Matriz de trazabilidad}
+\begin{tabularx}{\linewidth}{l X l l c}
+\toprule
+\textbf{ID} & \textbf{Caso} & \textbf{Requisitos} & \textbf{Tipo} & \textbf{Estado} \\
+\midrule
+CP-01 & Recepción de GPS externo por datos móviles & RF-03, RF-17, RNF-03 & Integración & \pasa \\
+CP-02 & Sincronización repetida sin duplicados & RF-05 & Caja blanca & \pasa \\
+CP-03 & Detección de desvío de ruta (real) & RF-24, RF-28, MT-05 & Caja negra & \pasa \\
+CP-04 & Detección de parada omitida (real) & RF-23, MT-04 & Caja negra & \pasa \\
+CP-05 & Recorrido conforme (simulado) & RF-30, MT-01 & Caja negra & \pasa \\
+CP-06 & Llegada tardía sobre la tolerancia & RF-22, MT-02 & Caja negra & \pasa \\
+CP-07 & Pérdida de GPS: resultado indeterminado & RF-26, RF-30, MT-01 & Caja blanca & \falla{}/\pasa \\
+CP-08 & Restricciones del conductor & RF-29, RNF-05 & Seguridad & \pasa \\
+CP-09 & Indicadores frente a cálculo independiente & RF-31, RF-35 & Caja blanca & \pasa \\
+CP-10 & Tiempo de evaluación y de panel & RF-39, RNF-09 & Rendimiento & \pasa \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+CP-07 falló en su primera ejecución; el defecto se corrigió y el caso pasó en la reejecución (resumen de resultados de la campaña).
+
+\subsection{Casos de prueba}
+
+\begin{caso}{CP-01}{Recepción de una posición GPS externa por datos móviles}
+Requisito & RF-03, RF-17, RNF-03 (posición transmitida desde fuera de la red local) \\
+Tipo & Integración (recorrido \textbf{real}) \\
+Precondiciones & Vehículo «Unidad 01 - Vitara» con identificador \code{GRX-…} registrado en Traccar (dispositivo 3); Traccar Client configurado con la URL pública del receptor; Wi-Fi desactivado. \\
+Entradas & Recorrido REC-2026-0786, ruta R-07, iniciado en el teléfono a las 12:50 (hora de Ecuador). \\
+Pasos & 1. Iniciar el recorrido en GeoRutex. 2. Conducir la ruta con Traccar Client activo. 3. Finalizar el recorrido (descarga del historial completo desde Traccar). \\
+Resultado esperado & Las posiciones llegan por internet y quedan asociadas al recorrido como datos reales. \\
+Resultado obtenido & 564 posiciones reales asociadas (de 17:50:52 a 18:07:36 UTC), del dispositivo Traccar 3; mediana de 1,2~s entre el instante del GPS y la recepción en el servidor. \\
+Evidencia & Figura~\ref{fig:cp01} (referencia saneada; se registraron 564 puntos del recorrido). \\
+Estado & \pasa \\
+\end{caso}
+
+\begin{figure}[H]\centering
+\fbox{\parbox{.86\linewidth}{Posición real confirmada en Traccar y Odoo. Captura de mapa reservada en la evidencia privada para evitar exponer la ubicación.}}
+\caption{Referencia saneada de evidencia de recepción celular; el resultado se documenta en CP-01 y CP-02.}
+\label{fig:cp01}
+\end{figure}
+
+\begin{caso}{CP-02}{Sincronización repetida sin duplicar posiciones}
+Requisito & RF-05 (sincronización confiable e idempotente) \\
+Tipo & Caja blanca + verificación sobre datos reales \\
+Precondiciones & Recorrido REC-2026-0786 con posiciones ya importadas. \\
+Entradas & Varias sincronizaciones del mismo intervalo (al finalizar, al evaluar y en cada reevaluación). \\
+Pasos & 1. Ejecutar la prueba \code{test_sync_idempotency_and_telemetry_update} y \code{test_range_sync_idempotency}. 2. Contar identificadores de posición Traccar repetidos en el recorrido real. \\
+Resultado esperado & Una segunda importación no crea registros nuevos; no hay identificadores repetidos. \\
+Resultado obtenido & Ambas pruebas pasan; en REC-2026-0786 hay 564 posiciones y 0 identificadores Traccar repetidos tras más de cinco sincronizaciones. \\
+Evidencia & Registro de la suite nativa de Odoo (0 fallos); consulta a la base de datos. \\
+Estado & \pasa \\
+\end{caso}
+
+\begin{caso}{CP-03}{Detección automática de desvío de ruta}
+Requisito & RF-24, RF-28, MT-05 \\
+Tipo & Caja negra (recorrido \textbf{real}) \\
+Precondiciones & Ruta R-07 versión 1, corredor de 40~m; recorrido REC-2026-0786 finalizado. \\
+Entradas & 564 posiciones reales; el conductor siguió un camino distinto al trazado de referencia. \\
+Pasos & 1. Pulsar «Evaluar recorrido». 2. Revisar la evaluación e incidencias. \\
+Resultado esperado & Se registran desvíos confirmados, una incidencia automática por desvío y el recorrido resulta no conforme. \\
+Resultado obtenido & EVAL-2026-00790: 3 desvíos (máximo 672,5~m), 3 incidencias «Desvío de ruta», resultado bruto «No conforme». \\
+Evidencia & Figura~\ref{fig:cp03}. \\
+Estado & \pasa \\
+\end{caso}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth]{../testing/test-cases/img/cp-e86.png}
+\caption{CP-03 y CP-08: evaluación del recorrido real REC-2026-0786 (no conforme bruto, conforme ajustado).}\label{fig:cp03}
+\end{figure}
+
+\begin{caso}{CP-04}{Detección automática de parada omitida}
+Requisito & RF-23, MT-04 \\
+Tipo & Caja negra (recorrido \textbf{real}) \\
+Precondiciones & Ruta R-06 versión 1, radio de parada de 30~m; recorrido REC-2026-0785 finalizado. \\
+Entradas & Posiciones reales del recorrido; el origen y el destino de la versión 1 estaban fuera de la calzada recorrida. \\
+Pasos & 1. Evaluar el recorrido. 2. Revisar las visitas a paradas. \\
+Resultado esperado & Las paradas no alcanzadas quedan como omitidas y generan incidencias. \\
+Resultado obtenido & EVAL-2026-00789: 2 paradas omitidas (a 46~m y 112~m del radio), 2 controles intermedios puntuales, 2 desvíos; 4 incidencias automáticas pendientes. \\
+Evidencia & Figura~\ref{fig:cp04}. \\
+Estado & \pasa \\
+\end{caso}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth]{../testing/test-cases/img/cp-e85.png}
+\caption{CP-04: evaluación del recorrido real REC-2026-0785 con 2 paradas omitidas.}\label{fig:cp04}
+\end{figure}
+
+\begin{caso}{CP-05}{Recorrido conforme}
+Requisito & RF-30, MT-01 \\
+Tipo & Caja negra (recorrido \textbf{simulado}, etiquetado) \\
+Precondiciones & Ruta R-01 aprobada; lote simulado generado con el simulador del sistema. \\
+Entradas & REC-2026-0784, escenario «a tiempo». \\
+Pasos & 1. Evaluar el recorrido. 2. Revisar el resultado. \\
+Resultado esperado & Salida y llegada puntuales, 4 de 4 paradas visitadas, sin desvíos ni incidencias: «Recorrido conforme». \\
+Resultado obtenido & EVAL-2026-00780: salida $-23$~s, llegada $-33$~s, 4/4 paradas puntuales, 0 desvíos, 0 incidencias, «Recorrido conforme». \\
+Evidencia & Figura~\ref{fig:cp05}. \\
+Estado & \pasa \\
+\end{caso}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth]{../testing/test-cases/img/cp-e84.png}
+\caption{CP-05: recorrido simulado conforme.}\label{fig:cp05}
+\end{figure}
+
+\begin{caso}{CP-06}{Llegada tardía por encima de la tolerancia}
+Requisito & RF-22, MT-02, MT-03 \\
+Tipo & Caja negra (recorrido \textbf{simulado}, etiquetado) \\
+Precondiciones & Tolerancia de retraso de 300~s en la ruta R-04. \\
+Entradas & REC-2026-0782, escenario «tarde» (salida retrasada unos 15 minutos). \\
+Pasos & 1. Evaluar el recorrido. 2. Revisar puntualidad e incidencias. \\
+Resultado esperado & Salida y llegada tardías, recorrido no conforme e incidencias de retraso. \\
+Resultado obtenido & EVAL-2026-00778: salida $+901$~s y llegada $+898$~s (tardías), «No conforme: Salida tardía (15 min de retraso); Llegada tardía (15 min de retraso)», incidencias de retraso generadas. \\
+Evidencia & Figura~\ref{fig:cp06}. \\
+Estado & \pasa \\
+\end{caso}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth]{../testing/test-cases/img/cp-e82.png}
+\caption{CP-06: recorrido simulado con llegada tardía.}\label{fig:cp06}
+\end{figure}
+
+\begin{caso}{CP-07}{Pérdida de GPS: resultado indeterminado, no inventado}
+Requisito & RF-26, RF-30, MT-01 (``paradas obligatorias visitadas''), MT-04 \\
+Tipo & Caja blanca (recorrido \textbf{simulado}, etiquetado) \\
+Precondiciones & Recorrido con un corte de señal de varios minutos sobre dos controles obligatorios. \\
+Entradas & REC-2026-0783, escenario «pérdida de GPS». \\
+Pasos & 1. Evaluar el recorrido. 2. Revisar el resultado y el indicador MT-01. \\
+Resultado esperado & Los dos controles sin evidencia quedan indeterminados; el recorrido \textbf{no} se declara conforme y MT-01 lo excluye del denominador como indeterminado. \\
+Resultado obtenido (1.ª ejecución) & Controles indeterminados correctamente, pero la evaluación decía «Recorrido conforme». 7 recorridos simulados estaban en la misma situación. \\
+Estado (1.ª ejecución) & \falla \\
+Corrección & Un control obligatorio sin evidencia vuelve el cumplimiento no determinable (\code{compliance_determinable}); MT-01 lo excluye y lo cuenta como indeterminado. Se añadieron pruebas de regresión. \\
+Resultado obtenido (reejecución) & EVAL-2026-00811: «Indeterminado: 2 control(es) obligatorio(s) sin evidencia GPS suficiente», conforme bruto desmarcado. \\
+Evidencia & Figura~\ref{fig:cp07}; pruebas \code{test_required_stop_without_evidence_makes_trip_indeterminate} y \code{test_mt01_route_compliance_normal_and_empty}. \\
+Estado final & \pasa \\
+\end{caso}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth]{../testing/test-cases/img/cp-e83.png}
+\caption{CP-07: tras la corrección, el recorrido con pérdida de GPS queda indeterminado.}\label{fig:cp07}
+\end{figure}
+
+\begin{caso}{CP-08}{El conductor no puede aprobar su propia justificación}
+Requisito & RF-29, RNF-05 \\
+Tipo & Seguridad (ORM) + flujo real \\
+Precondiciones & Conductor Steven Eduardo Paredes Medina asignado a REC-2026-0786; administrador distinto. \\
+Entradas & 4 incidencias automáticas de REC-2026-0786 (3 desvíos y 1 parada omitida). \\
+Pasos & 1. El conductor envía la justificación (el trazado v1 no coincidía con la vía real; corregido en la versión 2). 2. Pruebas \code{test_05_driver_cannot_self_approve_justification}, \code{test_driver_record_rule_isolation} y \code{test_driver_can_only_read_own_trip_positions}. 3. El administrador aprueba. \\
+Resultado esperado & El ORM rechaza que el conductor apruebe o vea recorridos ajenos; tras la aprobación del administrador, el recorrido sigue no conforme bruto y pasa a conforme ajustado. \\
+Resultado obtenido & Las pruebas pasan (se lanza \code{AccessError}). Las 4 incidencias quedan «Justificadas», enviadas por el conductor y revisadas por el administrador; EVAL-2026-00790: bruto no conforme, ajustado conforme. \\
+Evidencia & Figura~\ref{fig:cp03} y Figura~\ref{fig:cp08}; registro de la suite nativa. \\
+Estado & \pasa \\
+\end{caso}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth]{../testing/test-cases/img/cp-i86.png}
+\caption{CP-08: incidencia justificada por el conductor y aprobada por el administrador.}\label{fig:cp08}
+\end{figure}
+
+\begin{caso}{CP-09}{Indicadores frente a un cálculo independiente}
+Requisito & RF-31, RF-35 (MT-01, MT-02) \\
+Tipo & Caja blanca \\
+Precondiciones & 150 recorridos simulados y 2 reales evaluados. \\
+Entradas & Panel de indicadores con fuente «Simulado»; consulta SQL directa sobre la última evaluación de cada recorrido. \\
+Pasos & 1. Leer MT-01 y MT-02 del servicio de indicadores. 2. Recalcular con SQL sin usar el código del módulo. 3. Comparar. \\
+Resultado esperado & Mismos numeradores y denominadores en ambos cálculos. \\
+Resultado obtenido & MT-01: servicio 83/143 = 58,04~\%; SQL 83/143 (7 indeterminados excluidos en ambos). MT-02: servicio 132/150 = 88,0~\%; SQL 132/150 (salida y llegada dentro de la tolerancia). \\
+Evidencia & Salida de ambas consultas; Figura~\ref{fig:cp09}. \\
+Estado & \pasa \\
+\end{caso}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth]{../testing/test-cases/img/dashboard.png}
+\caption{CP-09: panel de análisis con separación Real / Simulado / Combinado.}\label{fig:cp09}
+\end{figure}
+
+\begin{caso}{CP-10}{Tiempo de evaluación y de cálculo del panel}
+Requisito & RF-39, RNF-09 (eficiencia de desempeño, p95 $\le$ 3~s) \\
+Tipo & Rendimiento (medición real) \\
+Precondiciones & Equipo descrito en el entorno de prueba; 152 recorridos en la base. \\
+Entradas & 20 recorridos simulados (1061 posiciones en total); panel combinado de los 152 recorridos. \\
+Pasos & 1. Reevaluar los 20 recorridos midiendo el tiempo (transacción revertida al final). 2. Medir el cálculo completo del panel. \\
+Resultado esperado & Evaluación por recorrido inferior a 1~s y panel inferior a 3~s. \\
+Resultado obtenido & 20 evaluaciones en 0,657~s (32,8~ms por recorrido); panel combinado en 0,237~s. \\
+Evidencia & Salida del script de medición. \\
+Estado & \pasa \\
+\end{caso}
+
+
+\subsubsection{Regresiones ejecutadas al cierre}
+
+Las siguientes comprobaciones se ejecutaron el 1 de diciembre de 2026 contra
+\code{af9f87e} en Docker, usando un entorno aislado. Las pruebas de integración usan
+datos controlados y dobles de Traccar donde aplica. La columna de evidencia señala la
+suite o el informe reproducible.
+
+\begin{longtable}{p{.08\linewidth}p{.26\linewidth}p{.28\linewidth}p{.26\linewidth}}
+\toprule Caso & Entradas & Esperado y obtenido & Evidencia y estado \\
+\midrule\endhead
+R-01 & GPS válido dentro de origen y dentro de ventana; control negativo fuera de origen. &
+Inicia solo el caso válido; se observó el inicio y el otro permaneció programado. &
+\code{test_trip_auto_progress.py}; pasa. \\
+R-02 & Llegada válida con menos de 60 s en curso; luego, llegada con tiempo suficiente. &
+El primer punto no cierra; el segundo permite completar. Las aserciones de ambos casos pasaron. &
+\code{test_trip_auto_progress.py}; pasa. \\
+R-03 & Simulación con dispositivo inicialmente ausente y tramas del escenario de desvío. &
+Registro antes del envío, posiciones simuladas y detección/cierre del desvío. Los tres comportamientos pasaron en suites controladas. &
+\code{test_live_simulation.py}, \code{test_live_timeline.py}; pasa automatizado. La figura siguiente documenta la interfaz en un recorrido histórico. \\
+R-04 & Descargo rápido propio; motivo «Otro» sin texto. &
+El primero queda pendiente. El segundo se rechaza, conforme a lo observado en la suite. &
+\code{test_driver_home_simple.py}; pasa. \\
+R-05 & Conductor altera evidencia/valor de revisión, suplanta al solicitante o pretende autoaprobar. &
+Las operaciones se rechazan. La suite comprobó que solo la aprobación autorizada cambia el cumplimiento ajustado. &
+\code{test_driver_home_simple.py}, \code{test_evaluation_engine.py}; pasa. \\
+R-06 & 100, 1.000 y 10.000 posiciones sintéticas; 30 repeticiones con caché por tamaño y operación. &
+Objetivo p95 $\leq$ 3 s. Peor p95 registrado: 905 ms; mapa 283 ms y evaluación 224 ms para 10.000 posiciones. &
+\code{docs/quality/rendimiento.md}; pasa en el equipo medido. \\
+R-07 & Ventana de 30 días con tramas reales y simuladas; banco etiquetado de 30 escenarios. &
+Exclusión de tramas simuladas para MCS-02 y evaluación por el motor en MCS-04. Observado: 49/50 y 134/143, respectivamente. &
+\code{test_software_quality.py}, \code{test_incident_benchmark.py}; pasan las regresiones. \\
+\bottomrule
+\end{longtable}
+
+
+\begin{figure}[H]\centering
+\includegraphics[width=.57\linewidth]{../testing/test-cases/img/timeline-simulada.png}
+\caption{Línea de tiempo de REC-2026-0778. El recorrido está etiquetado «Simulado». El evento de desvío registrado duró 127 s y alcanzó 297,3 m. Captura de historial.}
+\end{figure}
+
+\subsection{Resumen de resultados}
+\begin{itemize}
+  \item \textbf{Casos ejecutados:} 10 de 10. \textbf{Pasan:} 10 (CP-07 tras corregir el defecto encontrado).
+  \item \textbf{Pruebas automatizadas de respaldo:} 113 pruebas Pytest y 175 pruebas nativas de Odoo, sin fallos ni errores, reejecutadas el 1 de diciembre de 2026. Los 10 casos de la campaña inicial se conservan por separado.
+  \item \textbf{Datos reales:} CP-01 a CP-04 y CP-08 usan los recorridos reales; CP-05 a CP-07 usan simulados etiquetados.
+\end{itemize}
+
+\subsubsection{Defecto encontrado}
+\begin{tabularx}{\linewidth}{>{\bfseries}p{3.6cm}X}
+\toprule
+Síntoma & Un recorrido con controles obligatorios sin evidencia GPS se declaraba «conforme». \\
+Causa & El veredicto solo comprobaba paradas \emph{omitidas}; un control \emph{indeterminado} no bloqueaba el cumplimiento. \\
+Impacto medido & MT-01 simulado antes: 60,00~\% (90/150, 0 indeterminados). Después: 58,04~\% (83/143, 7 indeterminados excluidos). \\
+Corrección & Campo \code{compliance_determinable} en la evaluación y exclusión en MT-01; puntualidad y duración siguen contando esos recorridos. \\
+Prevención & Pruebas de regresión en Pytest y en la suite nativa. \\
+\bottomrule
+\end{tabularx}
+
+\sepline
+
+
+
+\subsection{Rendimiento por volumen}
+Percentil 95 en milisegundos, con 30 repeticiones con caché del ORM por
+combinación de operación y volumen. El script revirtió la carga sintética al
+terminar. El objetivo RNF-09 es p95 $\leq$ 3.000 ms.
+
+\begin{tabularx}{\linewidth}{@{}X r r r@{}}
+\toprule Operación & 100 posiciones & 1.000 posiciones & 10.000 posiciones\\
+\midrule
+Lista de recorridos & 0,773 & 0,804 & 0,606\\
+Mapa & 3,152 & 29,319 & 283,237\\
+Línea de tiempo & 2,048 & 16,441 & 189,134\\
+Panel de indicadores & 904,872 & 383,592 & 385,315\\
+Evaluación & 6,074 & 23,835 & 223,504\\
+\bottomrule
+\end{tabularx}
+
+Los resultados completos incluyen mediana, máximo y cinco repeticiones con
+caché invalidada. El p95 se reporta para las series de 30. Fuente:
+\code{docs/quality/rendimiento.md}.
+
+\clearpage
+\section{Calidad, SonarQube y mejora continua}
+\subsection{Configuración del análisis}
+\begin{tabularx}{\linewidth}{>{\bfseries}p{4.2cm}X}
+\toprule
+Servidor & SonarQube Community Build 26.10 en Docker (\code{compose.sonarqube.yaml}), solo en \code{127.0.0.1:9000}; base H2 embebida (uso de evaluación) \\
+Escáner & \code{sonarsource/sonar-scanner-cli}, configuración en \code{sonar-project.properties} \\
+Alcance & Código propio: \code{addons/uta_transport_monitor/**/*.py} y \code{static/src/**/*.js} \\
+Exclusiones & Pruebas, \code{static/lib} (bibliotecas de terceros), datos demo, evidencias, documentación, infraestructura y scripts \\
+Cobertura & \code{scripts/run_coverage.sh}: 175 pruebas nativas de Odoo + 113 pruebas Pytest en el cierre (1.2.1), en el entorno de pruebas aislado (\code{odoo-test} + \code{postgres-test}) \\
+Quality Gate & «Sonar way»: 0 incidencias nuevas, cobertura de código nuevo $\ge$ 80~\%, duplicación nueva $\le$ 3~\%, \emph{hotspots} revisados al 100~\% \\
+\bottomrule
+\end{tabularx}
+
+\subsection{Resultados: antes y después}
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\linewidth}{X r r r}
+\toprule
+\textbf{Métrica} & \textbf{1.0.0 (2 nov)} & \textbf{1.1.0 (28 nov, Check)} & \textbf{1.1.1 (28 nov, Act)} \\
+\midrule
+Líneas de código (NCLOC) & 5.877 & 13.643 & 13.643 \\
+Quality Gate & \ok & \ko & \ok \\
+Bugs & 0 & 1 & 0 \\
+Vulnerabilidades & 0 & 6 & 0 \\
+\emph{Code smells} & 3 & 14 & 0 \\
+Incidencias abiertas (total) & 3 & 21 & 0 \\
+Calificación de fiabilidad & A & C & A \\
+Calificación de seguridad & A & C & A \\
+Calificación de mantenibilidad & A & A & A \\
+Deuda técnica & 9 min & 49 min & 0 min \\
+Duplicación & 0,5~\% & 0,7~\% & 0,7~\% \\
+\emph{Security hotspots} & 0 & 0 & 0 \\
+Cobertura global (Python + JS) & 22,2~\% & 14,6~\% & 55,5~\% \\
+Cobertura de código nuevo & -- & 7,2~\% & 52,9~\% \\
+\bottomrule
+\end{tabularx}
+\caption{Mediciones reales de SonarQube en los tres análisis del proyecto.}
+\end{table}
+
+\textbf{Lectura honesta de la cobertura.} En 1.0.0 y 1.1.0 solo se importaba la cobertura de las pruebas Pytest del dominio. En 1.1.1 se mide también la suite nativa de Odoo, por lo que gran parte del aumento se debe a \emph{medir mejor}, no a escribir más pruebas. La cobertura de Python del módulo es 82,0~\% (3.914 sentencias, 703 sin ejecutar); el JavaScript no tiene pruebas automatizadas y baja la cifra global. La cobertura de código nuevo (52,9~\%) queda \textbf{por debajo} del umbral de 80~\% aunque SonarQube muestra la condición como cumplida; se registra como limitación.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.85\linewidth]{../quality/img/sonar-overview.png}
+\caption{Resumen del análisis 1.1.1: Quality Gate aprobado, 0 incidencias abiertas.}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.85\linewidth]{../quality/img/sonar-activity.png}
+\caption{Historial: 1.0.0 (2 nov), 1.1.0 con Quality Gate fallido y 1.1.1 aprobado.}
+\end{figure}
+
+
+\subsubsection{Análisis posteriores}
+
+\begin{tabularx}{\linewidth}{X r r}
+\toprule
+Versión & 1.2.0 & 1.2.1 \\
+\midrule
+Incidencias abiertas & 0 & 0 \\
+Quality Gate & Fallido & Aprobado \\
+Cobertura global (Python y JavaScript) & 59,8\% & 60,3\% \\
+Cobertura de Python (ninguna suite omitida) & 86\% & 87\% \\
+Cobertura nueva evaluada por el gate & 77,7\% & No evaluada \\
+\bottomrule
+\end{tabularx}
+
+El umbral del 80\% falló en 1.2.0. La referencia de código nuevo de 1.2.1 fue
+1.2.0 y el cambio incluyó únicamente pruebas. El gate aprobado de 1.2.1 no
+acredita una cobertura nueva de 80\%. Para el código incorporado desde 1.1.1,
+la aproximación documentada es del 81\%, una estimación ajena al gate.
+\IfFileExists{../quality/img/sonar-121-overview.png}{
+\begin{figure}[H]\centering
+\includegraphics[width=.93\linewidth]{../quality/img/sonar-121-overview.png}
+\caption{Resumen de SonarQube al cierre de 1.2.1.}
+\end{figure}}{}
+\IfFileExists{../quality/img/sonar-121-activity.png}{
+\begin{figure}[H]\centering
+\includegraphics[width=.93\linewidth]{../quality/img/sonar-121-activity.png}
+\caption{Historial de análisis de SonarQube.}
+\end{figure}}{}
+
+\subsection{Hallazgos de sonarqube (análisis 1.1.0)}
+
+\subsubsection{Pareto por regla}
+\begin{tabularx}{\linewidth}{l X r r l}
+\toprule
+\textbf{Regla} & \textbf{Descripción} & \textbf{N} & \textbf{\% acum.} & \textbf{Acción} \\
+\midrule
+\code{javascript:S7773} & \code{parseInt}/\code{parseFloat} globales en lugar de \code{Number.*} & 12 & 57,1 & Corregido \\
+\code{python:S2245} & Generador pseudoaleatorio en el simulador & 6 & 85,7 & Aceptado (justificado) \\
+\code{python:S6890} & Uso de \code{pytz} en Python $\ge$ 3.9 & 1 & 90,5 & Corregido (\code{zoneinfo}) \\
+\code{javascript:S8786} & Expresión regular con retroceso superlineal & 1 & 95,2 & Corregido \\
+\code{python:S5863} & Aserción con la misma expresión a ambos lados & 1 & 100,0 & Corregido \\
+\midrule
+& \textbf{Total} & \textbf{21} & & \\
+\bottomrule
+\end{tabularx}
+
+Dos reglas concentran el 85,7~\% de los hallazgos. Los 6 avisos de \code{S2245} se \textbf{aceptaron} en SonarQube con comentario: el simulador necesita \code{random.Random} con semilla para que los recorridos simulados sean reproducibles; no genera secretos (los identificadores de dispositivo usan el módulo \code{secrets}). Los otros 15 se corrigieron en el código.
+
+\begin{figure}[H]\centering
+\includegraphics[width=.96\linewidth]{../quality/img/pareto.png}
+\caption{Pareto de los 21 hallazgos de 1.1.0 por regla. Barras: conteo. Línea: porcentaje acumulado.}
+\end{figure}
+
+\subsection{Mejora continua (pdca)}
+
+Además de los hallazgos estáticos, la ejecución de los casos de prueba y la construcción del panel de Power BI revelaron defectos funcionales que el análisis estático no detectaba.
+
+\subsubsection{Defecto D-01: cumplimiento declarado sin evidencia GPS}
+\begin{tabularx}{\linewidth}{>{\bfseries}p{2.6cm}X}
+\toprule
+Plan & Detectado al ejecutar CP-07: un recorrido con dos controles obligatorios sin señal GPS se evaluaba «Recorrido conforme». Requisito: MT-01 exige paradas obligatorias \emph{visitadas}. \\
+Análisis causal (Ishikawa) & \emph{Método}: el veredicto solo bloqueaba paradas \emph{omitidas}. \emph{Medición}: el estado «indeterminado» no tenía efecto sobre MT-01. \emph{Datos}: la pérdida de GPS solo se simulaba, sin un caso de prueba que exigiera N/A. \emph{Pruebas}: no existía una prueba de regresión para controles indeterminados. \\
+Do & Campo \code{compliance_determinable} en la evaluación; MT-01 excluye esos recorridos y los cuenta como indeterminados; puntualidad y duración siguen contándolos. Pruebas nuevas en Pytest y ajuste de la prueba E2E. \\
+Check & MT-01 simulado: antes 60,00~\% (90/150, 0 indeterminados); después 58,04~\% (83/143, 7 indeterminados). Verificado con SQL independiente. \\
+Act & CP-07 pasa; la regla queda en el motor de dominio y cubierta por pruebas. \\
+\bottomrule
+\end{tabularx}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{../quality/img/ishikawa-d01.png}
+\caption{Ishikawa de D-01: causas del cumplimiento declarado sin evidencia GPS.}
+\end{figure}
+\subsubsection{Defecto D-02: MT-06 siempre N/A}
+\begin{tabularx}{\linewidth}{>{\bfseries}p{2.6cm}X}
+\toprule
+Plan & Detectado al construir las vistas de Power BI: MT-06 (distancia planificada vs. recorrida) devolvía N/A en todas las fuentes. \\
+Análisis causal & El campo \code{actual_distance_m} se declaraba pero ningún proceso lo escribía; las pruebas de MT-06 usaban datos construidos a mano, por lo que no detectaban la ausencia del cálculo real. \\
+Do & Función pura \code{calculate_travelled_distance} (Haversine sobre puntos válidos y precisos entre inicio y fin reales), invocada en cada evaluación; prueba de regresión. \\
+Check & MT-06 combinado: antes N/A (0 recorridos); después $-6{,}90$~\% sobre 152 recorridos (MAE 0,42~km). Recorrido real REC-2026-0786: 6,91~km planificados frente a 7,22~km recorridos. \\
+Act & MT-06 disponible en Odoo y Power BI con los mismos valores. \\
+\bottomrule
+\end{tabularx}
+
+\subsubsection{Defecto D-07: MCS-04 evaluaba una copia de las reglas}
+\textbf{Antes}: 100,00~\% (18/18) al aplicar una copia manual de las reglas a los casos etiquetados.
+\textbf{Después}: 93,71~\% (134/143) en Python 3.14.7 con el motor de dominio. Se generaron 30 recorridos simulados, cinco por escenario, con etiquetas y semillas fijas antes de evaluar. Las cinco categorías aportaron 150 comparaciones. Se excluyeron siete comparaciones de omisión con evidencia indeterminada.
+
+La matriz global fue VP=25, VN=109, FP=9, FN=0. La precisión fue 73,53~\% y la sensibilidad, 100,00~\%. Respecto a las etiquetas fijadas por escenario, cinco trazas de parada omitida también produjeron un desvío y cuatro trazas de desvío, una parada omitida. Las pruebas de regresión fijan la huella del banco y la matriz observada. La ejecución en Odoo y la revisión de «Análisis del servicio» quedan pendientes de validación.
+
+\subsubsection{Defectos de integración y control}
+\begin{description}
+\item[D-03.] Antes, una lectura única podía perder la ventana de geocerca (unos 7 s para el caso observado). Después, el sincronizador recupera la ventana desde la última posición persistida. La suite prueba inicio y cierre con puntos de entrada y destino.
+\item[D-04.] Antes, Traccar descartaba las tramas del simulador si el dispositivo no existía. Después, se registra antes del envío. La suite comprueba el registro y el origen simulado aun cuando se utilice OsmAnd.
+\item[D-05.] Antes, el conductor podía escribir campos de revisión y evidencia. Después, una lista de campos permitidos y el envío por métodos del servidor limitan la operación. Las pruebas rechazan suplantación, autoaprobación y reescritura posterior.
+\item[D-06.] Antes, Traccar devolvía 1 coincidencia entre 2 posiciones (50\%) al consultarlo sin rango. Después, se solicita una ventana de 30 días y se excluyen tramas simuladas: 49 de 50 (98\%). Cambió la representatividad de la muestra. La cifra no mide una mejora de la precisión del receptor.
+\end{description}
+
+\subsubsection{Hallazgos estáticos}
+\textbf{Plan}: análisis 1.0.0 como referencia. \textbf{Do}: correcciones del análisis de hallazgos por regla. \textbf{Check}: análisis 1.1.1 con 0 incidencias abiertas y calificaciones A. \textbf{Act}: \code{scripts/run_coverage.sh} queda en el repositorio para repetir la medición en cada entrega.
+
+\subsection{Evaluación iso/iec 25010}
+Se usan las características del modelo de calidad del producto (ISO/IEC 25010:2023, \url{https://www.iso.org/standard/78176.html}).
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\linewidth}{>{\bfseries\raggedright}p{2.9cm} X >{\raggedright\arraybackslash}p{2.4cm}}
+\toprule
+Característica & Evidencia y medición & Valoración \\
+\midrule
+Adecuación funcional & 10/10 casos de prueba ejecutados; 8 indicadores MT-01 a MT-08 verificados contra un cálculo SQL independiente sin diferencias; recorridos reales con desvíos y paradas omitidas detectados automáticamente. Defectos D-01 y D-02 corregidos. & Alta \\
+Eficiencia de desempeño & En tres cargas (100, 1.000 y 10.000 posiciones), 30 repeticiones con caché por combinación. Peor p95: 905 ms frente a 3 s. Con 10.000 posiciones: mapa 283 ms y evaluación 224 ms. & Cumple el objetivo \\
+Compatibilidad & Odoo 16 + Fleet extendidos por herencia, Traccar integrado solo por su API, Power BI conectado a vistas de solo lectura sin acceso a las tablas de Odoo. & Alta \\
+Fiabilidad & 0 bugs (calificación A); sincronización idempotente (0 posiciones duplicadas en el recorrido real tras más de cinco sincronizaciones); los datos insuficientes producen «indeterminado» y no un veredicto inventado. & Alta \\
+Seguridad & 0 vulnerabilidades y 0 \emph{hotspots} (calificación A); reglas por rol en el ORM (el conductor no aprueba sus justificaciones); rol de base de datos de solo lectura para BI; puertos internos ligados a \code{127.0.0.1}; secretos solo en \code{.env}. & Alta \\
+Mantenibilidad & Calificación A, deuda técnica 0~min, duplicación 0,4~\%; lógica de dominio pura y separada de Odoo; cobertura de Python 87~\%. JavaScript sin pruebas automatizadas. & Alta, con mejora pendiente en JS \\
+Capacidad de interacción & Interfaz completa en español, vistas de conductor «Mis recorridos» y «Reportar incidencia» utilizables en móvil, separación visible Real/Simulado/Combinado. Evidencia cualitativa (capturas); no se midió con usuarios. & Adecuada, sin medición con usuarios \\
+Flexibilidad & Despliegue con Docker Compose y tres alternativas documentadas (Tailscale Funnel, Cloudflare Tunnel, servidor con Caddy). & Parcialmente comprobada \\
+Seguridad operacional & La falta de datos produce un estado indeterminado y preserva el historial. No se ejecutó una validación de seguridad operacional en campo. & Evidencia parcial \\
+\bottomrule
+\end{tabularx}
+\caption{Valoración por característica, apoyada en mediciones de este informe y del documento de casos de prueba.}
+\end{table}
+
+\subsection{Limitaciones}
+\begin{itemize}
+  \item SonarQube usa la base H2 embebida, recomendada solo para evaluación.
+  \item En 1.2.0 se midió 77,7~\% frente a 80~\%. El gate de 1.2.1 no evaluó esa condición. No hay cobertura automatizada de JavaScript.
+  \item Las mediciones de rendimiento corresponden a un equipo local y a una carga sintética reproducible.
+  \item Solo dos recorridos son reales; los demás indicadores se apoyan en recorridos simulados identificados como tales.
+\end{itemize}
+
+
+\section{Conclusiones y entrega}
+El sistema muestra la ubicación disponible y la ruta asignada, las paradas visitadas, el estado horario, el retraso y los desvíos. El panel responde cuántos recorridos se ejecutaron, cuánto se cumplió y qué incidencias predominan. Las pruebas, el benchmark y el análisis estático permiten discutir la confiabilidad con resultados medidos. El PDCA documenta qué se corrigió y cómo se evitó repetir los defectos.
+
+La defensa se apoya en el guion operativo y la presentación de \code{docs/defense/}. El equipo confirmó el pase oral dentro del rango previsto. La demostración usa el dashboard nativo como evidencia principal, la telemetría real verificada como historial si falla el envío celular y la simulación etiquetada para el desvío.
+
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule Entregable oficial & Dónde se consulta o demuestra\\
+\midrule
+1 y 2 & Requisitos, arquitectura y modelo en este informe y especificaciones técnicas del repositorio.\\
+3 a 5 & Odoo 16/Fleet, módulo GeoRutex y conectividad Traccar mediante demostración.\\
+6 y 7 & Historial en Odoo y panel nativo con evidencias reales y simuladas distinguibles.\\
+8 y 9 & Matriz, casos, resultados y capturas de SonarQube en este informe.\\
+10 & PDCA y defectos en este informe; código fuente en el repositorio.\\
+\bottomrule
+\end{tabularx}
+
+\section*{Fuentes y materiales reproducibles}
+\begin{itemize}
+\item Enunciado del proyecto, secciones 4 a 8, \code{docs/original_requirements.pdf}.
+\item Especificaciones y manuales del repositorio: \code{docs/requirements.md}, \code{docs/architecture.md}, \code{docs/powerbi/README.md}.
+\item Pruebas y evidencia: \code{docs/testing/test-cases/casos-de-prueba.tex}, \code{evidence/INDEX.md}.
+\item Calidad y rendimiento: \code{docs/quality/informe-calidad.tex}, \code{docs/quality/rendimiento.md}, \code{scripts/benchmark_performance.py}.
+\item Código y control de versiones: \url{https://github.com/Andriu-Dex/georutex}.
+\item Modelo de calidad de producto ISO/IEC 25010:2023: \url{https://www.iso.org/standard/78176.html}.
+\end{itemize}
+\end{document}
