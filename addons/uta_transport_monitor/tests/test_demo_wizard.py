@@ -154,6 +154,66 @@ class TestDemoWizard(TransactionCase):
         with self.assertRaises(AccessError):
             self.env["transport.demo.wizard"].with_user(self.driver).create({})
 
+    def test_default_vehicle_skips_recent_real_gps_and_can_return_empty(self):
+        wizard_model = self.wizard.browse()
+        now = datetime(2026, 11, 25, 14)
+        self.env["transport.vehicle.position"].create({
+            "vehicle_id": self.vehicle.id, "source": "real", "is_valid": True,
+            "latitude": -1.27, "longitude": -78.62, "fix_time": now,
+        })
+        vehicle_domain = wizard_model._vehicle_domain + [("id", "=", self.vehicle.id)]
+        with (
+            patch.object(type(wizard_model), "_vehicle_domain", vehicle_domain),
+            patch.object(fields.Datetime, "now", return_value=now) as clock,
+        ):
+            self.assertFalse(wizard_model._default_vehicle())
+            clock.return_value = now + timedelta(minutes=6)
+            self.assertEqual(wizard_model._default_vehicle(), self.wizard.vehicle_id)
+
+    def test_start_rejects_unbound_vehicle_and_invalid_length(self):
+        self.wizard.vehicle_id = False
+        with self.assertRaisesRegex(UserError, "identificador de Traccar"):
+            self.wizard.action_start_demo()
+
+        self.wizard.vehicle_id = self.vehicle
+        for length in (0.99, 5.01):
+            with self.subTest(length=length):
+                self.wizard.length_km = length
+                with self.assertRaisesRegex(UserError, "entre 1 y 5 km"):
+                    self.wizard.action_start_demo()
+        self.assertFalse(self.env["transport.route"].search([
+            ("code", "=", f"DEMO-{self.base.code}"),
+        ]))
+
+    def test_start_rejects_archived_base_route(self):
+        self.base.active = False
+        with self.assertRaisesRegex(UserError, "versión vigente aprobada"):
+            self.wizard.action_start_demo()
+
+    def test_start_rejects_malformed_or_short_reference(self):
+        # Model a legacy approved version whose geometry cannot be used for a demo.
+        version = self.base_version.with_context(import_compat=True)
+        for reference, message in (
+            ('{"type": "LineString"}', "trazado de referencia válido"),
+            (json.dumps([[-78.62, -1.270], [-78.62, -1.269]]), "al menos 1 km"),
+        ):
+            with self.subTest(reference=reference):
+                version.reference_polyline = reference
+                with self.assertRaisesRegex(UserError, message):
+                    self.wizard.action_start_demo()
+
+    def test_start_rejects_demo_code_owned_by_another_route(self):
+        other = self.env["transport.route"].create({
+            "code": f"DEMO-{self.base.code}", "name": "Existing non-demo route",
+            "origin_name": "Origin", "destination_name": "Destination",
+        })
+        version = self.env["transport.route.version"].create({
+            "route_id": other.id, "version_number": 1,
+        })
+        with self.assertRaisesRegex(UserError, "ruta ajena"):
+            self.wizard.action_start_demo()
+        self.assertEqual(other.version_ids, version)
+
     def test_cleanup_preserves_other_trips_and_running_demo(self):
         Trip = self.env["transport.trip"]
         values = {
@@ -177,6 +237,14 @@ class TestDemoWizard(TransactionCase):
         })
         incident = self.env["transport.incident"].create({"trip_id": demo.id})
         evaluation = self.env["transport.trip.evaluation"].create({"trip_id": demo.id})
+        sync = self.env["transport.gps.sync.service"]
+        with patch.object(type(sync), "_lock_vehicle", return_value=False) as lock:
+            with self.assertRaisesRegex(UserError, "limpieza"):
+                self.wizard.action_cleanup_demo()
+            lock.assert_called_once_with(self.wizard.vehicle_id)
+        for record in (demo, visits, position, incident, evaluation):
+            self.assertEqual(record.exists(), record)
+
         result = self.wizard.action_cleanup_demo()
         self.assertIn("1", result["params"]["message"])
         for record in (demo, visits, position, incident, evaluation):

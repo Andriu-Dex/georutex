@@ -2,15 +2,19 @@
 
 import json
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
+
+from psycopg2.errors import LockNotAvailable
 
 from odoo import fields
 from odoo.exceptions import AccessError, UserError
 from odoo.tests.common import TransactionCase, tagged
 
 from ..integrations import osmand_sender
-from ..integrations.traccar_client import TraccarConnectionError
+from ..integrations.traccar_client import TraccarApiError, TraccarConnectionError
 from ..services.gps_sync import TransportGpsSyncService
 
 
@@ -115,6 +119,69 @@ class TestLiveSimulation(TransactionCase):
         self.trip.source_type = "real"
         with self.assertRaisesRegex(UserError, "Simulado"):
             self._start()
+
+    def test_reject_second_start_for_running_simulation(self):
+        start = self._start()
+        track = self.trip.live_simulation_track
+        with self.assertRaisesRegex(UserError, "simulación activa"):
+            self._start()
+        self.assertEqual(self.trip.live_simulation_started_at, start)
+        self.assertEqual(self.trip.live_simulation_track, track)
+        self.sender.assert_not_called()
+
+    def test_reject_start_without_reference_geometry(self):
+        self.trip.route_version_id.sudo().with_context(import_compat=True).write({
+            "reference_polyline": False,
+        })
+        with self.assertRaisesRegex(UserError, "trazado de referencia"):
+            self._start()
+        self.assertEqual(self.trip.live_simulation_state, "idle")
+        self.assertFalse(self.trip.live_simulation_track)
+
+    def test_vehicle_lock_contention_refuses_start_and_stop(self):
+        sync = self.env["transport.gps.sync.service"]
+        with patch.object(type(sync), "_lock_vehicle", return_value=False):
+            with self.assertRaisesRegex(UserError, "sincronizando"):
+                self._start()
+        self.assertEqual(self.trip.live_simulation_state, "idle")
+
+        self.clock.return_value = self._start()
+        with patch.object(type(sync), "_lock_vehicle", return_value=False):
+            with self.assertRaisesRegex(UserError, "sincronizando"):
+                self.trip.action_stop_live_simulation()
+            self.trip._advance_live_simulation()
+        self.assertEqual(self.trip.live_simulation_state, "running")
+        self.assertEqual(self.trip.live_simulation_sent, 0)
+        self.sender.assert_not_called()
+
+    def test_trip_lock_contention_defers_due_frame_until_next_cron(self):
+        self.clock.return_value = self._start()
+        cursor = self.env.cr
+        execute = cursor.execute
+
+        def contend_for_trip(query, *args, **kwargs):
+            if query == "SELECT id FROM transport_trip WHERE id = %s FOR UPDATE NOWAIT":
+                raise LockNotAvailable("Trip locked by another worker")
+            return execute(query, *args, **kwargs)
+
+        sync = self.env["transport.gps.sync.service"]
+        with patch.object(cursor, "execute", side_effect=contend_for_trip):
+            sync.sync_all_vehicles()
+        self.sender.assert_not_called()
+        self.assertEqual(self.trip.live_simulation_sent, 0)
+        self.assertEqual(self.trip.live_simulation_state, "running")
+
+        sync.sync_all_vehicles()
+        self.sender.assert_called_once()
+        self.assertEqual(self.trip.live_simulation_sent, 1)
+
+    def test_cron_stops_running_simulation_if_trip_becomes_real(self):
+        self.clock.return_value = self._start()
+        self.trip.source_type = "real"
+        self.env["transport.gps.sync.service"].sync_all_vehicles()
+        self.assertEqual(self.trip.live_simulation_state, "stopped")
+        self.assertEqual(self.trip.live_simulation_sent, 0)
+        self.sender.assert_not_called()
 
     def test_reject_non_manager(self):
         trip = self.trip.with_user(self.driver)
@@ -252,6 +319,36 @@ class TestLiveSimulation(TransactionCase):
 
 @tagged("post_install", "-at_install", "transport_live_simulation")
 class TestOsmAndSender(TransactionCase):
+
+    def _send_fix(self):
+        osmand_sender.send_position(
+            "test-device", latitude=-1.27, longitude=-78.62,
+            timestamp=1795615200, speed=8.0, accuracy=5.0,
+        )
+
+    @patch.object(osmand_sender, "urlopen")
+    def test_http_error_closes_body_and_preserves_status(self, urlopen):
+        body = BytesIO(b"receiver error")
+        urlopen.side_effect = HTTPError("http://receiver.invalid", 503, "Unavailable", None, body)
+        with self.assertRaises(TraccarApiError) as raised:
+            self._send_fix()
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertTrue(body.closed)
+
+    @patch.object(osmand_sender, "urlopen")
+    def test_non_success_response_preserves_status(self, urlopen):
+        urlopen.return_value.__enter__.return_value.status = 302
+        with self.assertRaises(TraccarApiError) as raised:
+            self._send_fix()
+        self.assertEqual(raised.exception.status_code, 302)
+        urlopen.return_value.__exit__.assert_called_once()
+
+    @patch.object(osmand_sender, "urlopen")
+    def test_connection_failure_is_translated(self, urlopen):
+        urlopen.side_effect = URLError("connection refused")
+        with self.assertRaisesRegex(TraccarConnectionError, "Could not send position"):
+            self._send_fix()
+        urlopen.assert_called_once()
 
     @patch.object(osmand_sender, "urlopen")
     def test_request_contains_protocol_fields(self, urlopen):
